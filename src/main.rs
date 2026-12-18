@@ -1,5 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 mod charts;
+mod state;
 
 use devcleaner::{scan, scan_system, size, validate, Report};
 use eframe::egui::{self, Color32, RichText, Ui};
@@ -19,7 +20,7 @@ const BG: Color32 = Color32::from_rgb(14, 20, 32);
 type Item = (PathBuf, PathBuf, u64);
 
 #[derive(Clone)]
-enum Scope { Folder(PathBuf), System }
+enum Scope { Folder(PathBuf), System, Caches }
 
 struct Job {
     handle: JoinHandle<io::Result<Report>>,
@@ -36,6 +37,12 @@ struct App {
     search: String,
     age: u64,
     page: usize,
+    excluded: Vec<PathBuf>,
+    history: String,
+    history_open: bool,
+    exclusions_open: bool,
+    filter: usize,
+    filtered: Option<Vec<devcleaner::Project>>,
     selected: HashSet<PathBuf>,
     preview: Vec<Item>,
     cleaning: Option<JoinHandle<(Vec<PathBuf>, Vec<String>)>>,
@@ -50,6 +57,8 @@ impl App {
     fn start(&mut self, scope: Scope) {
         self.scope = Some(scope.clone());
         self.report = None;
+        self.filtered = None;
+        self.filter = 0;
         self.message.clear();
         self.selected.clear();
         self.search.clear();
@@ -61,6 +70,7 @@ impl App {
         let handle = thread::spawn(move || {
             let update = |n| count.store(n, Ordering::Relaxed);
             match scope {
+                Scope::Caches => devcleaner::scan_caches(&stop, update),
                 Scope::System => scan_system(&stop, update),
                 Scope::Folder(root) => scan(&root, &stop, update),
             }
@@ -82,6 +92,8 @@ impl App {
             self.selected.clear();
             match self.cleaning.take().unwrap().join() {
                 Ok((done, errors)) => {
+                    self.filtered = None;
+                    if self.history_open { self.show_history(); }
                     let count = done.len();
                     let moved: HashSet<_> = done.into_iter().collect();
                     if let Some(report) = &mut self.report {
@@ -107,7 +119,7 @@ impl App {
             ui.set_width(570.);
             ui.heading(format!("В корзину  •  {} папок  /  {}", self.preview.len(),
                 size(self.preview.iter().map(|i| i.2).sum())));
-            ui.label("Папки переместятся целиком, включая локальные изменения. Закройте сборки. Зависимости может потребоваться установить заново.");
+            ui.label("Папки переместятся целиком, включая локальные изменения. Проверьте dist, build и окружения Python. Закройте сборки. Зависимости может потребоваться установить заново.");
             egui::ScrollArea::vertical().max_height(240.).show(ui, |ui| {
                 for (_, path, bytes) in &self.preview {
                     ui.colored_label(ACCENT, size(*bytes));
@@ -119,17 +131,7 @@ impl App {
                 if ui.button("Отмена").clicked() { self.preview.clear(); }
                 else if action(ui, "Переместить в корзину") {
                     let items = std::mem::take(&mut self.preview);
-                    self.cleaning = Some(thread::spawn(move || {
-                        let (mut done, mut errors) = (Vec::new(), Vec::new());
-                        for (project, path, _) in items {
-                            match validate(&project, &path).and_then(|_| trash::delete(&path)
-                                .map_err(|e| io::Error::other(e.to_string()))) {
-                                Ok(()) => done.push(path),
-                                Err(e) => errors.push(format!("{}: {e}", path.display())),
-                            }
-                        }
-                        (done, errors)
-                    }));
+                    self.cleaning = Some(thread::spawn(move || state::cleanup(items)));
                 }
             });
         });
@@ -140,22 +142,51 @@ impl App {
         ui.horizontal(|ui| {
             let changed = ui.add(egui::TextEdit::singleline(&mut self.search)
                 .desired_width(245.).hint_text("Найти проект по пути")).changed();
-            if changed { self.selected.clear(); self.page = 0; }
-            ui.label("Без изменений");
+            if changed { self.selected.clear(); self.page = 0; self.filtered = None; }
+            ui.label("Возраст папок");
             for days in [0, 30, 90, 180] {
                 let label = if days == 0 { "Все".into() } else { format!("{days}+ дн.") };
-                if ui.selectable_value(&mut self.age, days, label).changed() { self.selected.clear(); self.page = 0; }
+                if ui.selectable_value(&mut self.age, days, label).changed() { self.selected.clear(); self.page = 0; self.filtered = None; }
             }
         });
-        let query = self.search.to_lowercase();
-        let rows: Vec<_> = report.projects.iter().filter(|p| {
-            (self.age == 0 || p.days().is_some_and(|d| d >= self.age))
-                && (query.is_empty() || p.path.to_string_lossy().to_lowercase().contains(&query))
-        }).collect();
+        ui.horizontal(|ui| {
+            for (i,label) in ["Все", "Проекты", "Окружения Python", "Кэши пакетов"].iter().enumerate() {
+                if ui.selectable_value(&mut self.filter, i, *label).changed() {
+                    self.selected.clear(); self.page = 0; self.filtered = None;
+                }
+            }
+            ui.weak("Возраст по изменениям файлов, не по запускам");
+        });
+        let projects = self.filtered.get_or_insert_with(|| {
+            let query = self.search.to_lowercase();
+            let mut list = Vec::new();
+            for p in &report.projects {
+                let kind = match p.kind { "" => 1, "Python venv" => 2, _ => 3 };
+                if self.filter != 0 && kind != self.filter { continue; }
+                let mut row = p.clone();
+                let matches = query.is_empty() || p.kind.to_lowercase().contains(&query)
+                    || p.path.to_string_lossy().to_lowercase().contains(&query);
+                row.items.retain(|(path,_)| {
+                    (matches || path.to_string_lossy().to_lowercase().contains(&query))
+                        && !devcleaner::cache::protected(path, &self.excluded)
+                        && (self.age == 0 || p.modified.get(path).is_some_and(|t|
+                            t.elapsed().unwrap_or_default().as_secs()/86400 >= self.age))
+                });
+                if !row.items.is_empty() || (p.items.is_empty() && matches && self.age==0 && p.kind.is_empty()
+                    && !devcleaner::cache::protected(&p.path, &self.excluded)) { list.push(row); }
+            }
+            list.sort_by_cached_key(|p| std::cmp::Reverse(p.bytes()));
+            list
+        });
+        let rows: Vec<_> = projects.iter().collect();
         charts::dashboard(ui, &rows);
         ui.horizontal(|ui| {
-            ui.strong(format!("Проекты   {} / {}", rows.len(), report.projects.len()));
-            ui.colored_label(MUTED, format!("Ссылок: {}   Исключено: {}   Ошибок: {}", report.links, report.excluded, report.errors));
+            ui.strong(format!("Группы  {} / {}", rows.len(), report.projects.len()));
+            ui.label(format!("Ошибок: {}", report.errors)).on_hover_text(format!("Ссылок: {}   Исключено: {}",report.links, report.excluded));
+            if ui.button("Выбрать всё").on_hover_text("Все подходящие папки на всех страницах").clicked() {
+                self.selected = rows.iter().flat_map(|p| p.items.iter().map(|i| i.0.clone())).collect();
+            }
+            ui.label(format!("{} папок", self.selected.len()));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 let bytes = rows.iter().flat_map(|p| &p.items)
                     .filter(|(path,_)| self.selected.contains(path)).map(|i| i.1).sum();
@@ -187,7 +218,7 @@ impl App {
         }
         egui::ScrollArea::vertical().id_salt(self.page).auto_shrink([false,false]).show(ui, |ui| {
             for p in rows.into_iter().skip(self.page * PAGE).take(PAGE) {
-                let age = p.days().map_or_else(|| "нет даты".into(), |d| format!("{d} дн."));
+                let age = if p.kind.is_empty() { p.days().map_or_else(|| "проект".into(), |d| format!("проект: {d} дн.")) } else { p.kind.to_owned() };
                 egui::Frame::new().fill(CARD).inner_margin(10).corner_radius(10.).show(ui, |ui| {
                     ui.set_min_width(ui.available_width());
                     let count = p.items.iter().filter(|i| self.selected.contains(&i.0)).count();
@@ -199,7 +230,8 @@ impl App {
                             for (path, bytes) in &p.items {
                                 let mut checked = self.selected.contains(path);
                                 let name = path.strip_prefix(&p.path).unwrap_or(path).display();
-                                if ui.checkbox(&mut checked, format!("{name}    {}", size(*bytes)))
+                                let days = p.modified.get(path).map(|t| format!("{} дн.", t.elapsed().unwrap_or_default().as_secs()/86400)).unwrap_or_default();
+                                if ui.checkbox(&mut checked, format!("{name}    {}    {days}", size(*bytes)))
                                     .on_hover_text(path.display().to_string()).changed() {
                                     if checked { self.selected.insert(path.clone()); }
                                     else { self.selected.remove(path); }
@@ -227,7 +259,10 @@ impl eframe::App for App {
                         ui.spinner();
                         ui.label("Перенос в корзину");
                     } else {
-                        if action(ui, "Вся система") { self.start(Scope::System); }
+                        if ui.button("История").clicked() { self.show_history(); }
+                        else if ui.button("Исключения").clicked() { self.exclusions_open = true; }
+                        else if ui.button("Кэши пакетов").clicked() { self.start(Scope::Caches); }
+                        else if action(ui, "Вся система") { self.start(Scope::System); }
                         else if ui.button("Выбрать папку").clicked() {
                             if let Some(path) = rfd::FileDialog::new().pick_folder() {
                                 self.start(Scope::Folder(path));
@@ -242,6 +277,7 @@ impl eframe::App for App {
             if let Some(scope) = &self.scope {
                 ui.colored_label(MUTED, match scope {
                     Scope::Folder(p) => p.display().to_string(),
+                    Scope::Caches => "Кэши пакетов   /   npm, Yarn, pnpm, pip, Cargo, Gradle, Maven".into(),
                     Scope::System => "Вся система   /   Локальные диски без служебных каталогов".into(),
                 });
             }
@@ -274,13 +310,14 @@ impl eframe::App for App {
                 ui.add_enabled_ui(self.cleaning.is_none(), |ui| self.results(ui));
             }
         });
+        self.preferences(ctx);
         self.confirm(ctx);
     }
 }
 
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([1120., 790.]).with_min_inner_size([890., 630.]),
+        viewport: egui::ViewportBuilder::default().with_inner_size([1120., 790.]).with_min_inner_size([980., 710.]),
         ..Default::default()
     };
     eframe::run_native("DevCleaner", options, Box::new(|cc| {
@@ -289,6 +326,8 @@ fn main() -> eframe::Result {
         visuals.widgets.inactive.bg_fill = CARD;
         visuals.hyperlink_color = ACCENT;
         cc.egui_ctx.set_visuals(visuals);
-        Ok(Box::<App>::default())
+        let mut app = App::default();
+        app.excluded = state::exclusions()?;
+        Ok(Box::new(app))
     }))
 }

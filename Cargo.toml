@@ -1,6 +1,6 @@
 [package]
 name = "devcleaner"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 default-run = "devcleaner"
 description = "Native project disk usage scanner for Windows and Linux"
@@ -10,6 +10,9 @@ default = ["desktop"]
 desktop = ["dep:eframe", "dep:rfd", "dep:trash"]
 
 [dependencies]
+dirs = "6"
+serde_json = "1"
+chrono = "0.4"
 trash = { version = '5', optional = true }
 eframe = { version = "0.31.1", optional = true, default-features = false, features = ["default_fonts", "glow", "x11", "wayland"] }
 rfd = { version = "0.15", optional = true }

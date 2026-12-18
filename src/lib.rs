@@ -5,9 +5,13 @@ use std::{
     time::SystemTime,
 };
 
-#[derive(Default)]
+pub mod cache;
+
+#[derive(Clone, Default)]
 pub struct Project {
     pub path: PathBuf,
+    pub kind: &'static str,
+    pub modified: std::collections::HashMap<PathBuf, SystemTime>,
     pub latest: Option<SystemTime>,
     pub items: Vec<(PathBuf, u64)>,
 }
@@ -59,6 +63,9 @@ struct Markers {
     target: bool,
     php: bool,
     other: bool,
+    python: bool,
+    gradle: bool,
+    venv: bool,
 }
 
 impl Markers {
@@ -69,8 +76,10 @@ impl Markers {
             "package.json" => self.js = true,
             "Cargo.toml" | "pom.xml" => self.target = true,
             "composer.json" => self.php = true,
-            "pyproject.toml" | "requirements.txt" | "setup.py" | "go.mod" |
-            "build.gradle" | "build.gradle.kts" => self.other = true,
+            "pyproject.toml" | "requirements.txt" | "setup.py" => { self.python = true; self.other = true; }
+            "build.gradle" | "build.gradle.kts" => { self.gradle = true; self.other = true; }
+            "go.mod" => self.other = true,
+            "pyvenv.cfg" => self.venv = true,
             _ if name.ends_with(".csproj") => self.other = true,
             _ => (),
         }
@@ -79,6 +88,8 @@ impl Markers {
     fn artifact(&self, name: &str) -> bool {
         match name {
             "node_modules" | ".next" | ".nuxt" | ".vite" => self.js,
+            "dist" => self.js || self.python,
+            "build" => self.js || self.gradle || self.python,
             "target" => self.target,
             "vendor" => self.php,
             "__pycache__" => true,
@@ -95,7 +106,7 @@ enum Scope {
 }
 
 pub fn scan(root: &Path, cancel: &AtomicBool, mut progress: impl FnMut(usize)) -> io::Result<Report> {
-    scan_roots(vec![root.to_owned()], false, cancel, &mut progress)
+    scan_roots(vec![root.to_owned()], false, false, cancel, &mut progress)
 }
 
 #[cfg(windows)]
@@ -118,13 +129,13 @@ fn system_roots() -> Vec<PathBuf> {
 }
 
 pub fn scan_system(cancel: &AtomicBool, progress: impl FnMut(usize)) -> io::Result<Report> {
-    scan_roots(system_roots(), true, cancel, progress)
+    scan_roots(system_roots(), true, true, cancel, progress)
 }
 
 fn excluded(path: &Path) -> bool {
     let name = path.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
     if matches!(name.as_str(), "$recycle.bin" | "system volume information" | ".trash" |
-        "appdata" | ".cargo" | ".rustup" | ".npm" | ".cache" | ".vscode" | ".venv")
+        "appdata" | ".cargo" | ".rustup" | ".npm" | ".cache" | ".vscode" | ".gradle" | ".m2" | ".yarn")
         || name.starts_with(".trash-") || path.ends_with(".local/share/Trash") {
         return true;
     }
@@ -149,7 +160,11 @@ fn blocked_mounts() -> io::Result<std::collections::HashSet<PathBuf>> {
     Ok(blocked)
 }
 
-fn scan_roots(roots: Vec<PathBuf>, system: bool, cancel: &AtomicBool, mut progress: impl FnMut(usize)) -> io::Result<Report> {
+pub fn scan_caches(cancel: &AtomicBool, progress: impl FnMut(usize)) -> io::Result<Report> {
+    scan_roots(vec![], false, true, cancel, progress)
+}
+
+fn scan_roots(roots: Vec<PathBuf>, system: bool, caches: bool, cancel: &AtomicBool, mut progress: impl FnMut(usize)) -> io::Result<Report> {
     #[cfg(target_os = "linux")]
     let blocked = if system { blocked_mounts()? } else { Default::default() };
     let mut report = Report::default();
@@ -166,7 +181,29 @@ fn scan_roots(roots: Vec<PathBuf>, system: bool, cancel: &AtomicBool, mut progre
         }
         stack.push((root.clone(), Scope::Outside));
     }
-    if stack.is_empty() { return Err(io::Error::other("Нет доступных дисков")); }
+    if caches {
+        for (kind, path) in cache::locations() {
+            if !path.is_absolute() || !path.ancestors().all(|p| fs::symlink_metadata(p).is_ok_and(|m| m.is_dir() && !link(&m))) { continue; }
+            let mut queue = vec![path.clone()];
+            let mut project = Project { path: path.parent().unwrap().to_owned(), kind, ..Default::default() };
+            while let Some(dir) = queue.pop() {
+                if cancel.load(Ordering::Relaxed) { return Err(io::ErrorKind::Interrupted.into()); }
+                if kind == "Maven" && !cache::maven_download(&dir) {
+                    if dir.join("_remote.repositories").exists() { continue; }
+                    if let Ok(entries) = fs::read_dir(dir) {
+                        for e in entries.flatten() {
+                            if e.metadata().is_ok_and(|m| m.is_dir() && !link(&m)) { queue.push(e.path()); }
+                        }
+                    }
+                    continue;
+                }
+                stack.push((dir.clone(), Scope::Artifact(report.projects.len(), project.items.len())));
+                project.items.push((dir, 0));
+            }
+            if !project.items.is_empty() { report.projects.push(project); }
+        }
+    }
+    if stack.is_empty() && !roots.is_empty() { return Err(io::Error::other("Нет доступных дисков")); }
     while let Some((dir, mut scope)) = stack.pop() {
         let check = || {
             if cancel.load(Ordering::Relaxed) {
@@ -201,7 +238,7 @@ fn scan_roots(roots: Vec<PathBuf>, system: bool, cancel: &AtomicBool, mut progre
                 continue;
             }
             let name = path.file_name().unwrap_or_default().to_string_lossy();
-            if system && meta.is_dir() {
+            if system && meta.is_dir() && !matches!(scope, Scope::Artifact(..)) {
                 #[cfg(target_os = "linux")]
                 if blocked.contains(&path) { report.excluded += 1; continue; }
                 if excluded(&path) { report.excluded += 1; continue; }
@@ -212,11 +249,27 @@ fn scan_roots(roots: Vec<PathBuf>, system: bool, cancel: &AtomicBool, mut progre
             }
         }
         // Classify siblings only after seeing every manifest, regardless of iteration order.
-        if !matches!(scope, Scope::Artifact(..))
+        if !matches!(scope, Scope::Artifact(..)) && markers.venv && cache::environment(&dir) {
+            if cache::active(&dir) { report.excluded += 1; continue; }
+            let Some(parent) = dir.parent() else { continue };
+            scope = Scope::Artifact(report.projects.len(), 0);
+            report.projects.push(Project { path: parent.to_owned(), kind: "Python venv",
+                items: vec![(dir.clone(),0)], ..Default::default() });
+        } else if !matches!(scope, Scope::Artifact(..))
             && (markers.js || markers.target || markers.php || markers.other)
         {
             scope = Scope::Source(report.projects.len(), markers);
-            report.projects.push(Project { path: dir, ..Default::default() });
+            report.projects.push(Project { path: dir.clone(), ..Default::default() });
+        }
+        if let Scope::Artifact(id,index) = scope {
+            let p = &mut report.projects[id];
+            let key = p.items[index].0.clone();
+            let stamp = fs::symlink_metadata(&dir).and_then(|m| m.modified()).ok()
+                .into_iter().chain(children.iter().filter_map(|(_,m)| m.modified().ok())).max();
+            if let Some(t) = stamp {
+                p.modified.entry(key).and_modify(|v| *v = (*v).max(t)).or_insert(t);
+                if !p.kind.is_empty() { p.latest = p.latest.max(Some(t)); }
+            }
         }
         for (path, meta) in children {
             check()?;
@@ -266,6 +319,13 @@ pub fn validate(project: &Path, path: &Path) -> io::Result<()> {
     for parent in path.ancestors() {
         let meta = fs::symlink_metadata(parent)?;
         if link(&meta) || !meta.is_dir() || parent.ends_with(".git") { return Err(invalid()); }
+    }
+    if cache::active(path) || path.join(".git").try_exists()? { return Err(invalid()); }
+    if path.parent() == Some(project) && cache::environment(path) { return Ok(()); }
+    for (kind, root) in cache::locations() {
+        if root.parent() != Some(project) { continue; }
+        if kind == "Maven" && path.starts_with(&root) && cache::maven_download(path) { return Ok(()); }
+        if kind != "Maven" && path == root { return Ok(()); }
     }
     let mut markers = Markers::default();
     for entry in fs::read_dir(project)? {

@@ -15,8 +15,11 @@ pub fn category(path: &std::path::Path) -> usize {
 
 pub fn dashboard(ui: &mut Ui, rows: &[&Project]) {
     let mut groups = [0u64; 3];
-    for (path, bytes) in rows.iter().flat_map(|p| &p.items) {
-        groups[category(path)] += *bytes;
+    for p in rows {
+        for (path, bytes) in &p.items {
+            let group = match p.kind { "" => category(path), "Python venv" => 0, _ => 2 };
+            groups[group] += *bytes;
+        }
     }
     let total = groups.iter().sum::<u64>();
     ui.columns(2, |cols| {
