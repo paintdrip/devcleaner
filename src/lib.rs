@@ -28,6 +28,7 @@ pub struct Report {
     pub errors: usize,
     pub links: usize,
     pub visited: usize,
+    pub excluded: usize,
 }
 
 pub fn size(bytes: u64) -> String {
@@ -94,12 +95,77 @@ enum Scope {
 }
 
 pub fn scan(root: &Path, cancel: &AtomicBool, mut progress: impl FnMut(usize)) -> io::Result<Report> {
-    let meta = fs::symlink_metadata(root)?;
+    scan_roots(vec![root.to_owned()], false, cancel, &mut progress)
+}
+
+#[cfg(windows)]
+fn system_roots() -> Vec<PathBuf> {
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetDriveTypeW(root: *const u16) -> u32;
+    }
+    (b'A'..=b'Z').filter_map(|drive| {
+        let path = format!("{}:\\", drive as char);
+        let wide: Vec<_> = path.encode_utf16().chain([0]).collect();
+        // DRIVE_FIXED only. The buffer is NUL terminated and lives through the call.
+        (unsafe { GetDriveTypeW(wide.as_ptr()) } == 3).then(|| path.into())
+    }).collect()
+}
+
+#[cfg(not(windows))]
+fn system_roots() -> Vec<PathBuf> {
+    vec![PathBuf::from("/")]
+}
+
+pub fn scan_system(cancel: &AtomicBool, progress: impl FnMut(usize)) -> io::Result<Report> {
+    scan_roots(system_roots(), true, cancel, progress)
+}
+
+fn excluded(path: &Path) -> bool {
+    let name = path.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
+    if matches!(name.as_str(), "$recycle.bin" | "system volume information" | ".trash" |
+        "appdata" | ".cargo" | ".rustup" | ".npm" | ".cache" | ".vscode" | ".venv")
+        || name.starts_with(".trash-") || path.ends_with(".local/share/Trash") {
+        return true;
+    }
+    #[cfg(windows)]
+    return path.parent().is_some_and(|p| p.parent().is_none()) &&
+        matches!(name.as_str(), "windows" | "program files" | "program files (x86)" | "programdata" | "recovery");
+    #[cfg(not(windows))]
+    matches!(path.to_str(), Some("/dev" | "/sys" | "/proc" | "/run" | "/usr" | "/boot" | "/etc" | "/var/lib" | "/snap" | "/opt"))
+}
+
+#[cfg(target_os = "linux")]
+fn blocked_mounts() -> io::Result<std::collections::HashSet<PathBuf>> {
+    let mut blocked = std::collections::HashSet::new();
+    for line in fs::read_to_string("/proc/self/mountinfo")?.lines() {
+        let Some((info, device)) = line.split_once(" - ") else { continue };
+        let Some(mount) = info.split_whitespace().nth(4) else { continue };
+        if mount != "/" && !matches!(device.split_whitespace().next(),
+            Some("ext2" | "ext3" | "ext4" | "xfs" | "btrfs" | "zfs" | "ntfs3" | "exfat" | "f2fs")) {
+            blocked.insert(PathBuf::from(mount.replace("\\040", " ").replace("\\134", "\\")));
+        }
+    }
+    Ok(blocked)
+}
+
+fn scan_roots(roots: Vec<PathBuf>, system: bool, cancel: &AtomicBool, mut progress: impl FnMut(usize)) -> io::Result<Report> {
+    #[cfg(target_os = "linux")]
+    let blocked = if system { blocked_mounts()? } else { Default::default() };
+    let mut report = Report::default();
+    let mut stack = Vec::new();
+    for root in &roots {
+        let meta = match fs::symlink_metadata(root) {
+            Ok(m) => m,
+            Err(_) if system => { report.errors += 1; continue; }
+            Err(e) => return Err(e),
+        };
     if !meta.is_dir() || link(&meta) {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "Select a real directory"));
     }
-    let mut stack = vec![(root.to_owned(), Scope::Outside)];
-    let mut report = Report::default();
+        stack.push((root.clone(), Scope::Outside));
+    }
+    if stack.is_empty() { return Err(io::Error::other("Нет доступных дисков")); }
     while let Some((dir, mut scope)) = stack.pop() {
         let check = || {
             if cancel.load(Ordering::Relaxed) {
@@ -111,7 +177,7 @@ pub fn scan(root: &Path, cancel: &AtomicBool, mut progress: impl FnMut(usize)) -
         check()?;
         let entries = match fs::read_dir(&dir) {
             Ok(entries) => entries,
-            Err(e) if dir == root => return Err(e),
+            Err(e) if !system && roots.contains(&dir) => return Err(e),
             Err(_) => {
                 report.errors += 1;
                 continue;
@@ -134,6 +200,11 @@ pub fn scan(root: &Path, cancel: &AtomicBool, mut progress: impl FnMut(usize)) -
                 continue;
             }
             let name = path.file_name().unwrap_or_default().to_string_lossy();
+            if system && meta.is_dir() {
+                #[cfg(target_os = "linux")]
+                if blocked.contains(&path) { report.excluded += 1; continue; }
+                if excluded(&path) { report.excluded += 1; continue; }
+            }
             markers.observe(&name, meta.is_dir());
             if name != ".git" {
                 children.push((path, meta));
@@ -152,7 +223,7 @@ pub fn scan(root: &Path, cancel: &AtomicBool, mut progress: impl FnMut(usize)) -
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
                 let mut next = scope;
                 if let Scope::Source(id, rules) = scope {
-                    if rules.artifact(&name) {
+                    if rules.artifact(&name) && (name == "__pycache__" || path.parent() == Some(report.projects[id].path.as_path())) {
                         let items = &mut report.projects[id].items;
                         next = Scope::Artifact(id, items.len());
                         items.push((path.clone(), 0));
@@ -173,4 +244,30 @@ pub fn scan(root: &Path, cancel: &AtomicBool, mut progress: impl FnMut(usize)) -
     }
     report.projects.sort_by_cached_key(|p| std::cmp::Reverse(p.bytes()));
     Ok(report)
+}
+
+// Validate the project boundary again immediately before moving a directory.
+pub fn validate(project: &Path, path: &Path) -> io::Result<()> {
+    let invalid = || io::Error::other("Путь изменился или каталог не подходит для очистки");
+    if !path.is_absolute() || !path.starts_with(project) || path == project ||
+        path.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+        return Err(invalid());
+    }
+    for parent in path.ancestors() {
+        let meta = fs::symlink_metadata(parent)?;
+        if link(&meta) || !meta.is_dir() || parent.ends_with(".git") { return Err(invalid()); }
+    }
+    let mut markers = Markers::default();
+    for entry in fs::read_dir(project)? {
+        let entry = entry?;
+        let meta = entry.metadata()?;
+        if !link(&meta) { markers.observe(&entry.file_name().to_string_lossy(), meta.is_dir()); }
+    }
+    let name = path.file_name().and_then(|n| n.to_str()).ok_or_else(invalid)?;
+    if !(markers.js || markers.target || markers.php || markers.other) || !markers.artifact(name)
+        || (name != "__pycache__" && path.parent() != Some(project))
+        || path.join(".git").try_exists()? {
+        return Err(invalid());
+    }
+    Ok(())
 }
