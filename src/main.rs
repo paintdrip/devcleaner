@@ -126,7 +126,7 @@ impl App {
                     ui.label(path.display().to_string());
                 }
             });
-            ui.label("Место освободится после опустошения корзины.");
+            ui.label("Использование окружений в других процессах не проверяется. Место освободится после опустошения корзины.");
             ui.horizontal(|ui| {
                 if ui.button("Отмена").clicked() { self.preview.clear(); }
                 else if action(ui, "Переместить в корзину") {
@@ -217,14 +217,15 @@ impl App {
             });
         }
         egui::ScrollArea::vertical().id_salt(self.page).auto_shrink([false,false]).show(ui, |ui| {
-            for p in rows.into_iter().skip(self.page * PAGE).take(PAGE) {
+            for (idx,p) in rows.into_iter().enumerate().skip(self.page * PAGE).take(PAGE) {
                 let age = if p.kind.is_empty() { p.days().map_or_else(|| "проект".into(), |d| format!("проект: {d} дн.")) } else { p.kind.to_owned() };
                 egui::Frame::new().fill(CARD).inner_margin(10).corner_radius(10.).show(ui, |ui| {
                     ui.set_min_width(ui.available_width());
                     let count = p.items.iter().filter(|i| self.selected.contains(&i.0)).count();
-                    let title = format!("{}    /    {}    /    Выбрано {}/{}     {}", size(p.bytes()), age, count, p.items.len(), p.path.display());
+                    let title_path = if p.items.len()==1 && !p.kind.is_empty() { &p.items[0].0 } else { &p.path };
+                    let title = format!("{}    /    {}    /    Выбрано {}/{}     {}", size(p.bytes()), age, count, p.items.len(), title_path.display());
                     egui::CollapsingHeader::new(RichText::new(title).size(15.))
-                        .id_salt(&p.path).default_open(!p.items.is_empty() && report.projects.len() <= 5)
+                        .id_salt((&p.path, p.kind, idx)).default_open(!p.items.is_empty() && report.projects.len() <= 5)
                         .show(ui, |ui| {
                             if p.items.is_empty() { ui.weak("Нет каталогов для очистки"); }
                             for (path, bytes) in &p.items {

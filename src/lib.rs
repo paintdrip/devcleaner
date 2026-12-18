@@ -181,8 +181,11 @@ fn scan_roots(roots: Vec<PathBuf>, system: bool, caches: bool, cancel: &AtomicBo
         }
         stack.push((root.clone(), Scope::Outside));
     }
+    let mut unsafe_items = std::collections::HashSet::new();
+    let mut cache_roots = std::collections::HashSet::new();
     if caches {
         for (kind, path) in cache::locations() {
+            if !cache_roots.insert(path.clone()) { continue; }
             if !path.is_absolute() || !path.ancestors().all(|p| fs::symlink_metadata(p).is_ok_and(|m| m.is_dir() && !link(&m))) { continue; }
             let mut queue = vec![path.clone()];
             let mut project = Project { path: path.parent().unwrap().to_owned(), kind, ..Default::default() };
@@ -213,10 +216,16 @@ fn scan_roots(roots: Vec<PathBuf>, system: bool, caches: bool, cancel: &AtomicBo
             }
         };
         check()?;
+        let mut mark_incomplete = || {
+            if let Scope::Artifact(id,index) = scope {
+                unsafe_items.insert(report.projects[id].items[index].0.clone());
+            }
+        };
         let entries = match fs::read_dir(&dir) {
             Ok(entries) => entries,
             Err(e) if !system && roots.contains(&dir) => return Err(e),
             Err(_) => {
+                mark_incomplete();
                 report.errors += 1;
                 continue;
             }
@@ -230,6 +239,7 @@ fn scan_roots(roots: Vec<PathBuf>, system: bool, caches: bool, cancel: &AtomicBo
                 progress(report.visited);
             }
             let Ok((path, meta)) = entry.and_then(|e| Ok((e.path(), e.metadata()?))) else {
+                mark_incomplete();
                 report.errors += 1;
                 continue;
             };
@@ -241,8 +251,9 @@ fn scan_roots(roots: Vec<PathBuf>, system: bool, caches: bool, cancel: &AtomicBo
             if system && meta.is_dir() && !matches!(scope, Scope::Artifact(..)) {
                 #[cfg(target_os = "linux")]
                 if blocked.contains(&path) { report.excluded += 1; continue; }
-                if excluded(&path) { report.excluded += 1; continue; }
+                if cache_roots.contains(&path) || excluded(&path) { report.excluded += 1; continue; }
             }
+            if name == ".git" { mark_incomplete(); }
             markers.observe(&name, meta.is_dir());
             if name != ".git" {
                 children.push((path, meta));
@@ -295,6 +306,10 @@ fn scan_roots(roots: Vec<PathBuf>, system: bool, caches: bool, cancel: &AtomicBo
                 }
             }
         }
+    }
+    report.excluded += unsafe_items.len();
+    for project in &mut report.projects {
+        project.items.retain(|(path,_)| !unsafe_items.contains(path));
     }
     report.projects.sort_by_cached_key(|p| std::cmp::Reverse(p.bytes()));
     Ok(report)
