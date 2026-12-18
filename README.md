@@ -1,10 +1,16 @@
-# devcleaner
-program that scans your computer to identify old projects, large docker images, and caches, and shows how much disk space you can free up.
+# DevCleaner
+
+A native Rust desktop app for reviewing project dependencies, build output and caches on Windows and Linux.
+
+## Desktop 0.2.0
+
+- Choose a folder or select **Вся система** for fixed Windows drives or the Linux root tree with common local filesystems. System mode skips common OS and application directories, trash, and on Linux most virtual and remote mounts. It runs with your current permissions. Folder mode can inspect excluded locations directly.
+- Filter by project path or inactivity. The ring shows logical bytes by category. The bars compare the four largest matching projects. Their lengths are relative to the largest one.
+- Expand a project, check individual directories, then press **Очистить**. Changing filters clears the selection. Review every full path before confirming. Close build tools first.
+- Selected directories move **in their entirety**, including local changes, to the OS trash. Restore from there if necessary. Empty the trash yourself to reclaim space. When trash is unavailable, the app reports an error. Reinstall dependencies or rebuild as needed.
+- The CLI is read-only. Docker images and global package caches are outside this release.
 
 
-## Desktop preview · 0.1.0
-
-DevCleaner is a native Rust application for Windows and Linux built with egui and eframe. No browser, web server or WebView is required. This first version is **read-only**. Docker, global package caches and deletion are planned.
 
 ### Run locally
 
@@ -14,7 +20,7 @@ Install stable Rust with Cargo and a platform linker (MSVC C++ build tools on Wi
 cargo run --release
 ```
 
-Choose a projects directory, then expand a row to inspect individual directories. The desktop interface is in Russian. Filter by path or by 30, 90 or 180 days without file changes. Cancel discards the partial scan.
+The interface is in Russian. Cancel discards partial results.
 
 ### Terminal and tests
 
@@ -28,6 +34,6 @@ The [build workflow](https://github.com/paintdrip/devcleaner/actions/workflows/b
 ### Reading results
 
 - Project boundaries come from Git metadata and JS, Rust, Java, Python, PHP, Go and .NET manifests. Nested projects have their own rows.
-- Measured folders include `node_modules`, `.next`, `.nuxt`, `.vite`, Cargo and Maven `target`, Composer `vendor` and Python `__pycache__`. Other output directories may affect the activity date.
+- Measured folders include `node_modules`, `.next`, `.nuxt`, `.vite`, Cargo and Maven `target`, Composer `vendor` and Python `__pycache__`. Except for Python caches, these must be direct children of a matching project. Other output directories may affect the activity date.
 - Age is based on the newest file modification outside recognized artifacts, nested projects and Git metadata. It does not measure last use or inspect commits.
 - Sizes are logical file lengths. Hard links, compression and sparse files can change physical usage. Links and Windows reparse points are skipped. Read errors can make results incomplete.

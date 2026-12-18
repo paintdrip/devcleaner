@@ -35,6 +35,7 @@ struct App {
     message: String,
     search: String,
     age: u64,
+    page: usize,
     selected: HashSet<PathBuf>,
     preview: Vec<Item>,
     cleaning: Option<JoinHandle<(Vec<PathBuf>, Vec<String>)>>,
@@ -53,6 +54,7 @@ impl App {
         self.selected.clear();
         self.search.clear();
         self.age = 0;
+        self.page = 0;
         let cancel = Arc::new(AtomicBool::new(false));
         let progress = Arc::new(AtomicUsize::new(0));
         let (stop, count) = (cancel.clone(), progress.clone());
@@ -138,11 +140,11 @@ impl App {
         ui.horizontal(|ui| {
             let changed = ui.add(egui::TextEdit::singleline(&mut self.search)
                 .desired_width(245.).hint_text("Найти проект по пути")).changed();
-            if changed { self.selected.clear(); }
+            if changed { self.selected.clear(); self.page = 0; }
             ui.label("Без изменений");
             for days in [0, 30, 90, 180] {
                 let label = if days == 0 { "Все".into() } else { format!("{days}+ дн.") };
-                if ui.selectable_value(&mut self.age, days, label).changed() { self.selected.clear(); }
+                if ui.selectable_value(&mut self.age, days, label).changed() { self.selected.clear(); self.page = 0; }
             }
         });
         let query = self.search.to_lowercase();
@@ -173,8 +175,18 @@ impl App {
         });
         ui.separator();
         if rows.is_empty() { ui.label("Проектов по этим условиям нет."); }
-        egui::ScrollArea::vertical().auto_shrink([false,false]).show(ui, |ui| {
-            for p in rows {
+        const PAGE: usize = 60;
+        let pages = rows.len().div_ceil(PAGE);
+        if pages > 1 {
+            ui.horizontal(|ui| {
+                if ui.add_enabled(self.page > 0, egui::Button::new("Назад")).clicked() { self.page -= 1; }
+                ui.label(format!("{} / {}", self.page + 1, pages));
+                if ui.add_enabled(self.page + 1 < pages, egui::Button::new("Далее")).clicked() { self.page += 1; }
+                ui.colored_label(MUTED, format!("Выбрано на всех страницах: {}", self.selected.len()));
+            });
+        }
+        egui::ScrollArea::vertical().id_salt(self.page).auto_shrink([false,false]).show(ui, |ui| {
+            for p in rows.into_iter().skip(self.page * PAGE).take(PAGE) {
                 let age = p.days().map_or_else(|| "нет даты".into(), |d| format!("{d} дн."));
                 egui::Frame::new().fill(CARD).inner_margin(10).corner_radius(10.).show(ui, |ui| {
                     ui.set_min_width(ui.available_width());
@@ -207,8 +219,7 @@ impl eframe::App for App {
             ui.spacing_mut().item_spacing = egui::vec2(12., 10.);
             ui.spacing_mut().button_padding = egui::vec2(13., 9.);
             ui.horizontal(|ui| {
-                ui.label(RichText::new("◈").size(30.).color(ACCENT));
-                ui.label(RichText::new("DevCleaner").size(24.).strong());
+                ui.label(RichText::new("DevCleaner").size(24.).strong().color(ACCENT));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if let Some(job) = &self.job {
                         if ui.button("Остановить").clicked() { job.cancel.store(true, Ordering::Relaxed); }

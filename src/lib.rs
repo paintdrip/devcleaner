@@ -160,9 +160,10 @@ fn scan_roots(roots: Vec<PathBuf>, system: bool, cancel: &AtomicBool, mut progre
             Err(_) if system => { report.errors += 1; continue; }
             Err(e) => return Err(e),
         };
-    if !meta.is_dir() || link(&meta) {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "Select a real directory"));
-    }
+        if !meta.is_dir() || link(&meta) {
+            if system { report.errors += 1; continue; }
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "Select a real directory"));
+        }
         stack.push((root.clone(), Scope::Outside));
     }
     if stack.is_empty() { return Err(io::Error::other("Нет доступных дисков")); }
@@ -252,6 +253,15 @@ pub fn validate(project: &Path, path: &Path) -> io::Result<()> {
     if !path.is_absolute() || !path.starts_with(project) || path == project ||
         path.components().any(|c| matches!(c, std::path::Component::ParentDir)) {
         return Err(invalid());
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let mounts = fs::read_to_string("/proc/self/mountinfo")?;
+        if mounts.lines().filter_map(|line| line.split_whitespace().nth(4))
+            .map(|s| PathBuf::from(s.replace("\\040", " ").replace("\\134", "\\")))
+            .any(|mount| mount.starts_with(path)) {
+            return Err(invalid());
+        }
     }
     for parent in path.ancestors() {
         let meta = fs::symlink_metadata(parent)?;
