@@ -1,0 +1,26 @@
+name: Build and test
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup default stable
+      - run: cargo test --no-default-features
+      - run: cargo build --release --bins
+      - run: cargo run --release --bin devcleaner-cli -- scan .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: devcleaner-${{ matrix.os }}
+          if-no-files-found: error
+          path: |
+            target/release/devcleaner
+            target/release/devcleaner.exe
+            target/release/devcleaner-cli
+            target/release/devcleaner-cli.exe
