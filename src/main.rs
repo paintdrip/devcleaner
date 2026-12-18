@@ -263,7 +263,7 @@ impl eframe::App for App {
                             let a = -1.57 + k as f32 * (0.055 - i as f32*0.012);
                             r.center() + egui::vec2(a.cos(),a.sin()) * radius
                         }).collect();
-                        ui.painter().add(egui::Shape::line(points,egui::Stroke::new(11.,color)));
+                        ui.painter().add(egui::Shape::line(points,egui::Stroke::new(11.0_f32,color)));
                     }
                     ui.label(RichText::new("Сколько места занимают проекты?").size(27.).strong());
                     ui.colored_label(MUTED, "Выберите папку или проверьте локальные диски. Сканирование не меняет файлы.");

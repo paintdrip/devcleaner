@@ -1,5 +1,5 @@
 use devcleaner::{size, Project};
-use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Rect, Sense, Stroke, Ui};
+use eframe::egui::{self, vec2, Align2, Color32, FontId, Rect, Sense, Stroke, Ui};
 use super::{ACCENT, CARD, MUTED};
 
 const COLORS: [Color32; 3] = [ACCENT, Color32::from_rgb(155, 140, 255), Color32::from_rgb(255, 183, 99)];
@@ -34,7 +34,7 @@ pub fn dashboard(ui: &mut Ui, rows: &[&Project]) {
             if i == 0 {
                 label(20., 24., left, "Объём по категориям", 17., white);
                 let center = at(88., 113.);
-                paint.circle_stroke(center, 57., Stroke::new(13., TRACK));
+                paint.circle_stroke(center, 57., Stroke::new(13.0_f32, TRACK));
                 let mut start = -std::f32::consts::FRAC_PI_2;
                 for (j, bytes) in groups.into_iter().enumerate() {
                     let span = std::f32::consts::TAU * bytes as f32 / total.max(1) as f32;
@@ -43,7 +43,7 @@ pub fn dashboard(ui: &mut Ui, rows: &[&Project]) {
                             let a = start + (span - 0.045f32.min(span * 0.1)) * k as f32 / 100.;
                             center + vec2(a.cos(), a.sin()) * 57.
                         }).collect();
-                        paint.add(egui::Shape::line(points, Stroke::new(13., COLORS[j])));
+                        paint.add(egui::Shape::line(points, Stroke::new(13.0_f32, COLORS[j])));
                     }
                     start += span;
                     let y = 73. + j as f32 * 39.;
