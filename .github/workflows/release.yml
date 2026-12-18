@@ -1,0 +1,54 @@
+name: Publish release
+on:
+  push:
+    branches: [main]
+    paths: [release.json]
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: write
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate source and package tested binaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=$(jq -er .tag release.json)
+          sha=$(jq -er .commit release.json)
+          run=$(jq -er .run release.json)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$sha" =~ ^[0-9a-f]{40}$ && "$run" =~ ^[0-9]+$ ]]
+          gh api "repos/$GH_REPO/actions/runs/$run" | jq -e --arg sha "$sha" '
+            .head_sha == $sha and .head_branch == "main" and .event == "push" and
+            .path == ".github/workflows/build.yml" and .conclusion == "success"'
+          git fetch --no-tags --depth=1 "https://github.com/$GH_REPO.git" "$sha"
+          git show "$sha:Cargo.toml" | grep -Fx "version = \"${tag#v}\""
+          git show "$sha:LICENSE" > LICENSE.txt
+          jq -er .notes release.json > notes.md
+          gh run download "$run" -n devcleaner-windows-latest -D win
+          gh run download "$run" -n devcleaner-ubuntu-latest -D linux
+          chmod +x linux/devcleaner linux/devcleaner-cli
+          zip -j "devcleaner-$tag-windows-x64.zip" win/devcleaner.exe win/devcleaner-cli.exe LICENSE.txt
+          tar -czf "devcleaner-$tag-linux-x64.tar.gz" LICENSE.txt -C linux devcleaner devcleaner-cli
+          sha256sum devcleaner-*.zip devcleaner-*.tar.gz > SHA256SUMS.txt
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          echo "SOURCE=$sha" >> "$GITHUB_ENV"
+      - name: Publish and verify downloads
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" --target "$SOURCE" --title "DevCleaner $TAG" --notes-file notes.md devcleaner-*.zip devcleaner-*.tar.gz SHA256SUMS.txt
+          gh release view "$TAG" --json url,isDraft,assets --jq '{url,isDraft,files:[.assets[].name]}'
+          mkdir verify
+          cd verify
+          gh release download "$TAG"
+          cmp ../SHA256SUMS.txt SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
