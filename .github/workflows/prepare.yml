@@ -23,6 +23,38 @@ jobs:
             fonttools varLib.instancer /tmp/manrope.ttf wght=500 -o assets/Manrope-Medium.ttf
             fonttools varLib.instancer /tmp/manrope.ttf wght=760 -o assets/Manrope-Bold.ttf
           fi
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libxkbcommon-x11-0 libgl1-mesa-dri xvfb xdotool imagemagick
+          cargo build --locked --bin devcleaner
+          mkdir -p docs/images /tmp/Workspace
+          python3 - <<'PY'
+          from pathlib import Path
+          for name,man,items in [
+            ('atlas-web','package.json',{'node_modules':268,'dist':83,'.vite':14}),
+            ('relay-engine','Cargo.toml',{'target':208}),
+            ('orbit-mobile','package.json',{'node_modules':125,'.next':31}),
+            ('insights','pyproject.toml',{'__pycache__':76,'build':27}),
+            ('docs','package.json',{'dist':47})]:
+              root=Path('/tmp/Workspace')/name
+              root.mkdir()
+              (root/man).write_text('{}')
+              for category,n in items.items():
+                  folder=root/category
+                  folder.mkdir()
+                  with (folder/'fixture.bin').open('wb') as f: f.truncate(n*1024*1024)
+          PY
+          export XDG_DATA_HOME=$RUNNER_TEMP/demo-settings LIBGL_ALWAYS_SOFTWARE=1
+          xvfb-run -a -s '-screen 0 1600x1080x24' bash -ec '
+            for tab in 0 1 2; do
+              if [ "$tab" = 2 ]; then target/debug/devcleaner &
+              else target/debug/devcleaner --demo /tmp/Workspace "$tab" & fi
+              pid=$!
+              id=$(timeout 20 xdotool search --sync --onlyvisible --name DevCleaner | head -1)
+              sleep 5
+              import -window "$id" "docs/images/view-$tab.png"
+              kill "$pid"
+              wait "$pid" || true
+            done'
           git config user.name github-actions
           git config user.email github-actions@users.noreply.github.com
           git add Cargo.lock src tests assets docs
