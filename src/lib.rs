@@ -1,3 +1,4 @@
+pub mod docker;
 pub mod safety;
 pub mod snapshots;
 pub mod view;

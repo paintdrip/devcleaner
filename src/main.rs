@@ -1,5 +1,6 @@
 #![cfg_attr(target_os = "windows", windows_subsystem = "windows")]
 mod charts;
+mod docker_panel;
 mod state;
 
 use devcleaner::{size, validate, Report};
@@ -43,6 +44,7 @@ struct Job {
 
 #[derive(Default)]
 struct App {
+    docker: docker_panel::Panel,
     scope: Option<Scope>,
     job: Option<Job>,
     report: Option<Report>,
@@ -700,9 +702,10 @@ impl eframe::App for App {
                 );
                 ui.add_space(35.);
                 ui.add_enabled_ui(self.job.is_none() && self.cleaning.is_none(), |ui| {
-                    for (idx, title) in ["Обзор", "Проекты", "Кэши", "История", "Настройки"]
-                        .iter()
-                        .enumerate()
+                    for (idx, title) in
+                        ["Обзор", "Проекты", "Кэши", "История", "Настройки", "Docker"]
+                            .iter()
+                            .enumerate()
                     {
                         let active = idx == self.tab;
                         let label = RichText::new(*title).size(15.).color(if active {
@@ -724,6 +727,10 @@ impl eframe::App for App {
                             .clicked()
                         {
                             match idx {
+                                5 => {
+                                    self.tab = 5;
+                                    self.docker.refresh();
+                                }
                                 3 => self.show_history(),
                                 4 => self.exclusions_open = true,
                                 2 if self.report.is_none()
@@ -750,6 +757,7 @@ impl eframe::App for App {
         egui::CentralPanel::default().frame(egui::Frame::new().fill(BG).inner_margin(22)).show(ctx, |ui| {
             ui.spacing_mut().item_spacing = egui::vec2(12., 10.);
             ui.spacing_mut().button_padding = egui::vec2(13., 9.);
+            if self.tab==5{self.docker.render(ui);return;}
             ui.horizontal(|ui| {
                 ui.label(RichText::new(["Обзор","Проекты","Кэши"][self.tab]).size(25.).strong());
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
