@@ -13,6 +13,55 @@ jobs:
         with:
           shared-key: devcleaner
       - run: |
-          cargo update --workspace
-          cargo fmt --all
           cargo test --locked --bin devcleaner interface_tests
+          cargo fmt --all
+          if [[ ! -s assets/Manrope-Medium.ttf ]]; then
+            mkdir -p assets
+            curl -fsSL 'https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/manrope/Manrope%5Bwght%5D.ttf' -o /tmp/manrope.ttf
+            curl -fsSL 'https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/manrope/OFL.txt' -o assets/OFL.txt
+            python3 -m pip install fonttools
+            fonttools varLib.instancer /tmp/manrope.ttf wght=500 -o assets/Manrope-Medium.ttf
+            fonttools varLib.instancer /tmp/manrope.ttf wght=760 -o assets/Manrope-Bold.ttf
+          fi
+          sudo apt-get -o Acquire::Retries=1 -o Acquire::https::Timeout=15 update -qq
+          sudo apt-get install -y -qq libxkbcommon-x11-0 libgl1-mesa-dri xvfb xdotool imagemagick
+          cargo build --locked --bin devcleaner
+          mkdir -p docs/images /tmp/Workspace
+          python3 - <<'PY'
+          from pathlib import Path
+          for name,man,items in [
+            ('atlas-web','package.json',{'node_modules':268,'dist':83,'.vite':14}),
+            ('relay-engine','Cargo.toml',{'target':208}),
+            ('orbit-mobile','package.json',{'node_modules':125,'.next':31}),
+            ('insights','pyproject.toml',{'__pycache__':76,'build':27}),
+            ('docs','package.json',{'dist':47})]:
+              root=Path('/tmp/Workspace')/name
+              root.mkdir()
+              (root/man).write_text('{}')
+              for category,n in items.items():
+                  folder=root/category
+                  folder.mkdir()
+                  with (folder/'fixture.bin').open('wb') as f: f.truncate(n*1024*1024)
+          PY
+          export XDG_DATA_HOME=$RUNNER_TEMP/demo-settings LIBGL_ALWAYS_SOFTWARE=1
+          xvfb-run -a -s '-screen 0 1600x1080x24' bash -ec '
+            for tab in 0 1 2; do
+              if [ "$tab" = 2 ]; then target/debug/devcleaner &
+              else target/debug/devcleaner --demo /tmp/Workspace "$tab" & fi
+              pid=$!
+              id=$(timeout 20 xdotool search --sync --onlyvisible --name DevCleaner | head -1)
+              xdotool mousemove 1500 1010
+              sleep 3
+              import -window "$id" "docs/images/view-$tab.png"
+              if [ "$tab" = 0 ]; then
+                xdotool windowsize "$id" 680 480
+                sleep 2
+                import -window "$id" docs/images/narrow.png
+              fi
+              kill "$pid"
+              wait "$pid" || true
+            done'
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git add Cargo.lock src tests assets docs
+          git diff --cached --quiet || (git commit -m 'Format sources and bundle Manrope with the OFL' && git push origin HEAD:release/studio-070)

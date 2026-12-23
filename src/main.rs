@@ -355,6 +355,7 @@ impl App {
                 }
             });
             ui.horizontal_wrapped(|ui| {
+                if self.tab==2 {return;}
                 for (i, label) in ["Все", "Проекты", "Окружения Python", "Кэши пакетов"]
                     .iter()
                     .enumerate()
@@ -379,7 +380,8 @@ impl App {
                     "Python venv" => 2,
                     _ => 3,
                 };
-                if self.filter != 0 && kind != self.filter {
+                let filter=if self.tab==2{3}else{self.filter};
+                if filter != 0 && kind != filter {
                     continue;
                 }
                 if self
@@ -394,11 +396,7 @@ impl App {
                     || p.kind.to_lowercase().contains(&query)
                     || p.path.to_string_lossy().to_lowercase().contains(&query);
                 row.items.retain(|(path, bytes)| {
-                    let category = match p.kind {
-                        "" => charts::category(path),
-                        "Python venv" => 0,
-                        _ => 2,
-                    };
+                    let category = charts::group(p,path);
                     self.criteria.accept(
                         category,
                         *bytes,
