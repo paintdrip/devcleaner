@@ -1,6 +1,6 @@
 {
-  "tag": "v0.3.0",
-  "commit": "133ed9368af8ec61d68376e559d4d5b52580c03b",
-  "run": 50317191406,
-  "notes": "## Расширенная очистка\n\n- «Кэши пакетов» ищет кэши npm, Yarn, pnpm, pip, Cargo, Gradle и Maven в стандартных каталогах пользователя. Для Maven доступны только распознанные скачанные версии без локальных примесей.\n- Фильтры 30, 90 и 180 дней учитывают время изменения содержимого каждой папки, включая node_modules, dist, build, .next и target.\n- Окружения Python с pyvenv.cfg и скриптом активации вынесены в отдельную категорию. Возраст не гарантирует, что окружение не используется. Приложение защищает окружение из VIRTUAL_ENV.\n- «Выбрать всё» отмечает результаты текущего фильтра на всех страницах. «Исключения» защищают важные папки между запусками.\n- «История» показывает последние 500 операций, включая ошибки. Журнал хранится локально.\n\n**Перед очисткой** закройте сборки и проверьте список путей. Каталоги перемещаются в корзину целиком. В dist и build могут находиться ваши файлы. Место освободится после опустошения корзины. Для повторной установки зависимостей может понадобиться интернет.\n\n## Запуск\n\n**Windows x64** — распакуйте `devcleaner-v0.3.0-windows-x64.zip` и запустите `devcleaner.exe`.\n\n**Linux x64** — распакуйте `devcleaner-v0.3.0-linux-x64.tar.gz` и запустите `./devcleaner` в графической сессии.\n\nВ обоих архивах есть консольный сканер `devcleaner-cli` без удаления."
+  "tag": "v0.3.1",
+  "commit": "3355b2f18e0e3ae553cc059a8256b4f0d09bbbfb",
+  "run": 51382275287,
+  "notes": "Review risk and full paths before moving folders to the system trash. Remove individual items from the confirmation list. Content checks reject changed or unreadable folders. Recommendations are restricted to recognized Python bytecode. Close active writers before cleanup. History retains up to 500 records and can be cleared separately. Link-containing directories are skipped conservatively.\n\n**Windows x64**: extract the ZIP and open `devcleaner.exe`.\n\n**Linux x64**: extract the tar.gz and run `./devcleaner` in a graphical session. Both archives include the read-only CLI and license. Verify downloads with SHA256SUMS.txt."
 }
