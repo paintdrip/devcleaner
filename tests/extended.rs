@@ -6,20 +6,27 @@ fn collects_only_project_outputs_and_tracks_each_age() {
     let tmp = tempfile::tempdir().unwrap();
     let root = tmp.path();
     fs::write(root.join("package.json"), "{}").unwrap();
-    for dir in ["dist", "build", ".next", "node_modules", "src/dist", "target"] {
+    for dir in [
+        "dist",
+        "build",
+        ".next",
+        "node_modules",
+        "src/dist",
+        "target",
+    ] {
         fs::create_dir_all(root.join(dir)).unwrap();
         fs::write(root.join(dir).join("file"), "abc").unwrap();
     }
     let report = scan(root, &AtomicBool::new(false), |_| {}).unwrap();
     let row = &report.projects[0];
-    assert_eq!(row.items.len(),4);
-    assert_eq!(row.bytes(),12);
-    for (path,_) in &row.items {
+    assert_eq!(row.items.len(), 4);
+    assert_eq!(row.bytes(), 12);
+    for (path, _) in &row.items {
         assert!(row.modified.contains_key(path));
-        validate(root,path).unwrap();
+        validate(root, path).unwrap();
     }
-    assert!(validate(root,&root.join("src/dist")).is_err());
-    assert!(validate(root,&root.join("target")).is_err());
+    assert!(validate(root, &root.join("src/dist")).is_err());
+    assert!(validate(root, &root.join("target")).is_err());
 }
 
 #[test]
@@ -31,7 +38,7 @@ fn discovers_custom_venvs_and_rechecks_the_marker() {
     fs::write(env.join("pyvenv.cfg"), "home = python").unwrap();
     let report = scan(tmp.path(), &AtomicBool::new(false), |_| {}).unwrap();
     assert_eq!(report.projects[0].kind, "Python venv");
-    assert_eq!(report.projects[0].items[0].0,env);
+    assert_eq!(report.projects[0].items[0].0, env);
     validate(tmp.path(), &env).unwrap();
     fs::remove_file(env.join("pyvenv.cfg")).unwrap();
     assert!(validate(tmp.path(), &env).is_err());
@@ -64,8 +71,10 @@ fn maven_does_not_offer_local_or_mixed_artifacts() {
 #[test]
 fn seven_package_managers_have_scoped_cache_locations() {
     let paths = cache::locations();
-    for tool in ["npm","Yarn","pnpm","pip","Cargo","Gradle","Maven"] {
-        assert!(paths.iter().any(|(name,path)| *name==tool && path.is_absolute() && path.parent().is_some()));
+    for tool in ["npm", "Yarn", "pnpm", "pip", "Cargo", "Gradle", "Maven"] {
+        assert!(paths
+            .iter()
+            .any(|(name, path)| *name == tool && path.is_absolute() && path.parent().is_some()));
     }
 }
 
@@ -76,5 +85,5 @@ fn protects_nested_repositories_inside_output() {
     fs::create_dir_all(dir.path().join("build/work/.git")).unwrap();
     let report = scan(dir.path(), &AtomicBool::new(false), |_| {}).unwrap();
     assert!(report.projects[0].items.is_empty());
-    assert_eq!(report.excluded,1);
+    assert_eq!(report.excluded, 1);
 }

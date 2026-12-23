@@ -9,18 +9,39 @@ fn separates_projects_and_counts_nested_dependencies_once() {
     let report = scan(Path::new(ROOT), &RUN, |_| {}).unwrap();
     assert_eq!(report.projects.len(), 2);
     assert_eq!(report.errors, 0);
-    let js = report.projects.iter().find(|p| p.path.ends_with("web")).unwrap();
+    let js = report
+        .projects
+        .iter()
+        .find(|p| p.path.ends_with("web"))
+        .unwrap();
     assert_eq!(js.items.len(), 1);
     let bytes = |s| fs::metadata(js.path.join(s)).unwrap().len();
-    assert_eq!(js.bytes(), bytes("node_modules/pkg/package.json") + bytes("node_modules/pkg/node_modules/data"));
-    assert_eq!(js.latest, fs::metadata(js.path.join("package.json")).unwrap().modified().ok());
-    assert!(report.projects.iter().any(|p| p.items.iter().any(|(path, _)| path.ends_with("target"))));
+    assert_eq!(
+        js.bytes(),
+        bytes("node_modules/pkg/package.json") + bytes("node_modules/pkg/node_modules/data")
+    );
+    assert_eq!(
+        js.latest,
+        fs::metadata(js.path.join("package.json"))
+            .unwrap()
+            .modified()
+            .ok()
+    );
+    assert!(report
+        .projects
+        .iter()
+        .any(|p| p.items.iter().any(|(path, _)| path.ends_with("target"))));
 }
 
 #[test]
 fn cancels_and_rejects_files() {
-    assert_eq!(scan(Path::new(ROOT), &AtomicBool::new(true), |_| {}).err().unwrap().kind(),
-        io::ErrorKind::Interrupted);
+    assert_eq!(
+        scan(Path::new(ROOT), &AtomicBool::new(true), |_| {})
+            .err()
+            .unwrap()
+            .kind(),
+        io::ErrorKind::Interrupted
+    );
     assert!(scan(Path::new("Cargo.toml"), &RUN, |_| {}).is_err());
 }
 

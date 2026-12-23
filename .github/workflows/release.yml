@@ -52,3 +52,9 @@ jobs:
           gh release download "$TAG"
           cmp ../SHA256SUMS.txt SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
+          export LC_ALL=C
+          unzip -t devcleaner-*.zip
+          unzip -Z1 devcleaner-*.zip | sort | diff - <(printf '%s\n' LICENSE.txt devcleaner-cli.exe devcleaner.exe)
+          tar tzf devcleaner-*.tar.gz | sort | diff - <(printf '%s\n' LICENSE.txt devcleaner devcleaner-cli)
+          tar xzf devcleaner-*.tar.gz
+          ./devcleaner-cli scan ../tests/fixtures | grep node_modules
