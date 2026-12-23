@@ -1,6 +1,6 @@
 {
-  "tag": "v0.4.0",
-  "commit": "cbdd060d914884f2c486c3bec0140a37ce6cec67",
-  "run": 51384024480,
-  "notes": "Explore storage with an interactive category chart and four project bars. Filter folders by size, age and risk, open project details, and exclude specific directories. The desktop sidebar includes scan results, package caches, history and settings. The README includes native Linux screenshots from synthetic data.\n\n**Windows x64**: extract the ZIP and open `devcleaner.exe`.\n\n**Linux x64**: extract the tar.gz and run `./devcleaner` in a graphical session. Both archives include the read-only CLI and license. Verify downloads with SHA256SUMS.txt."
+  "tag": "v0.5.0",
+  "commit": "db597745b064ad9bd81deec0b4ce84f29d74b9ee",
+  "run": 51423747017,
+  "notes": "Save workspace sets, skip excluded subtrees, see provisional findings and compare completed scans. Cancelled findings stay read-only. The CLI adds --json, --min-size (bytes) and --older-than (full days). Reported sizes are logical bytes. Compression, sparse files and hard links affect physical storage. On an equal-work test fixture the first preview arrived sooner, with no measured improvement in overall scan time.\n\n**Windows x64**: extract the ZIP and open `devcleaner.exe`.\n\n**Linux x64**: extract the tar.gz and run `./devcleaner` in a graphical session. Both archives include the read-only CLI and license. Verify downloads with SHA256SUMS.txt."
 }
