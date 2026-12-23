@@ -48,3 +48,4 @@ jobs:
           export CARGO_TARGET_DIR="$RUNNER_TEMP/measure"
           cargo run --release --no-default-features --locked --manifest-path /tmp/previous/Cargo.toml --example measure
           cargo run --release --no-default-features --locked --example measure
+          SKIP_HALF=1 cargo run --release --no-default-features --locked --example measure
