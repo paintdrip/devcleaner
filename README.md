@@ -2,23 +2,30 @@
 
 Find large development folders, understand what they contain, and review each move to the system trash. Native Rust desktop application for Windows and Linux.
 
-**[Download for Windows x64](https://github.com/paintdrip/devcleaner/releases/download/v0.6.0/devcleaner-v0.6.0-windows-x64.zip)** · **[Download for Linux x64](https://github.com/paintdrip/devcleaner/releases/download/v0.6.0/devcleaner-v0.6.0-linux-x64.tar.gz)** · [All releases and checksums](https://github.com/paintdrip/devcleaner/releases)
+**[Download for Windows x64](https://github.com/paintdrip/devcleaner/releases/download/v0.7.0/devcleaner-v0.7.0-windows-x64.zip)** · **[Download for Linux x64](https://github.com/paintdrip/devcleaner/releases/download/v0.7.0/devcleaner-v0.7.0-linux-x64.tar.gz)** · [All releases and checksums](https://github.com/paintdrip/devcleaner/releases)
 
 Extract the archive and run `devcleaner.exe` or `./devcleaner`. Both downloads include the read-only CLI. The desktop interface currently uses Russian.
 
 ## Inside the app
 
-Click a category to explore matching folders or choose a bar to inspect a project.
+The ring and project bars use the same colors. Mint tracks dependencies, violet marks builds, and amber shows cache files. Choose a segment to filter folders, or select a project bar to open its details.
 
 ![DevCleaner storage overview with a category breakdown and four projects](docs/images/view-0.png)
 
 ### Review before cleanup
 
-Filter by path, logical size, risk and age. Expand a project to check its stack, directory timestamps and recovery warnings. Exclude an individual folder or the entire project. You can remove items again in the final confirmation.
+Filter by path, logical size, risk and age. Expand a project to check its stack, directory timestamps and recovery warnings. Exclude an individual folder or the entire project. The selection bar stays visible while you scroll. Review every full path before confirming.
 
 ![Expanded project details with risk labels and exclusion controls](docs/images/view-1.png)
 
-*Screens captured from the native Linux app on a synthetic workspace.*
+<details>
+<summary>First launch</summary>
+
+![Choose a directory or scan local disks](docs/images/view-2.png)
+
+</details>
+
+*Screens captured from the native Linux app on a synthetic workspace. [Manrope](assets/OFL.txt) is bundled under the SIL Open Font License.*
 
 ## Scanning and cleanup
 

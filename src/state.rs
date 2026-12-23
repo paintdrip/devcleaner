@@ -119,10 +119,19 @@ impl App {
             return;
         }
         let mut next = self.excluded.clone();
-        egui::Window::new("Исключения")
+        egui::Window::new("Настройки")
             .open(&mut self.exclusions_open)
             .default_width(570.)
             .show(ctx, |ui| {
+                ui.collapsing("Шрифт Manrope и лицензия", |ui| {
+                    egui::ScrollArea::vertical()
+                        .id_salt("license")
+                        .max_height(130.)
+                        .show(ui, |ui| {
+                            ui.label(include_str!("../assets/OFL.txt"));
+                        });
+                });
+                ui.heading("Исключения");
                 ui.label("Эти папки, их содержимое и содержащие их каталоги защищены от очистки.");
                 ui.add_enabled_ui(self.cleaning.is_none() && self.preview.is_empty(), |ui| {
                     if ui.button("Добавить папку").clicked() {
