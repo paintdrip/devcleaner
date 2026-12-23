@@ -12,9 +12,35 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup default stable
-      - run: cargo test --no-default-features
-      - run: cargo build --release --bins
-      - run: cargo run --release --bin devcleaner-cli -- scan .
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: devcleaner
+          cache-on-failure: true
+      - run: cargo fmt --all
+      - run: cargo test --locked --no-default-features
+      - run: cargo clippy --locked --all-features --all-targets
+      - run: cargo test --locked --all-features
+      - run: cargo build --locked --release --bins
+      - name: Native smoke on isolated fixture
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p "$RUNNER_TEMP/demo/app/node_modules/lib" "$RUNNER_TEMP/demo/app/dist"
+          echo '{}' > "$RUNNER_TEMP/demo/app/package.json"
+          echo example > "$RUNNER_TEMP/demo/app/node_modules/lib/index.js"
+          export XDG_DATA_HOME="$RUNNER_TEMP/demo-settings"
+          timeout 45 xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 target/release/devcleaner --smoke "$RUNNER_TEMP/demo"
+      - name: Verify packaged CLI
+        shell: bash
+        run: |
+          mkdir -p packaged
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            7z a -tzip package.zip ./target/release/devcleaner*.exe
+            7z x package.zip -opackaged
+          else
+            tar czf package.tar.gz -C target/release devcleaner devcleaner-cli
+            tar xzf package.tar.gz -C packaged
+          fi
+          packaged/devcleaner-cli scan tests/fixtures | grep -q node_modules
       - uses: actions/upload-artifact@v4
         with:
           name: devcleaner-${{ matrix.os }}

@@ -10,13 +10,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: |
-          cargo generate-lockfile
+          cargo metadata --format-version 1 > /dev/null
           cargo fmt --all
           git config user.name github-actions
           git config user.email github-actions@users.noreply.github.com
           git add Cargo.lock src tests
           git diff --cached --quiet || (git commit -m 'Lock dependencies and format Rust sources' && git push origin HEAD:release/safe-031)
-          gh release list
+          grep -inE 'RECYCLEONDELETE|ALLOWUNDO|NUKE' ~/.cargo/registry/src/*/trash-*/src/windows*.rs || true
           gh api repos/$GITHUB_REPOSITORY/tags --jq '.[].name'
         env:
           GH_TOKEN: ${{ github.token }}
