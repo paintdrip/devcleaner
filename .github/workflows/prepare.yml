@@ -1,0 +1,22 @@
+name: Prepare branch
+on:
+  push:
+    branches: [release/safe-031]
+permissions:
+  contents: write
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cargo generate-lockfile
+          cargo fmt --all
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git add Cargo.lock src tests
+          git diff --cached --quiet || (git commit -m 'Lock dependencies and format Rust sources' && git push origin HEAD:release/safe-031)
+          gh release list
+          gh api repos/$GITHUB_REPOSITORY/tags --jq '.[].name'
+        env:
+          GH_TOKEN: ${{ github.token }}
