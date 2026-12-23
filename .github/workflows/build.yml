@@ -17,7 +17,7 @@ jobs:
           shared-key: devcleaner
           cache-on-failure: true
       - run: cargo fmt --all
-      - run: cargo test --no-default-features
+      - run: cargo test --no-default-features --test docker
       - run: cargo clippy --locked --all-features --all-targets
       - run: cargo test --locked --all-features
       - run: cargo build --locked --release --bins
