@@ -695,6 +695,36 @@ impl eframe::App for App {
 mod interface_tests {
     use super::*;
     #[test]
+    fn cache_tab_never_selects_project_folders() {
+        let ctx=egui::Context::default();
+        let mut app=App { report:Some(scan_fixture()), scope: Some(Scope::System), ..Default::default() };
+        assert!(!app.report.as_ref().unwrap().projects.is_empty());
+        app.navigate(2);
+        // A stale type filter must never broaden the cache-only selection.
+        app.filter=0;
+        let _=ctx.run(Default::default(),|ctx|{
+            egui::CentralPanel::default().show(ctx,|ui|app.results(ui));
+        });
+        assert!(app.filtered.as_ref().unwrap().is_empty());
+    }
+    #[test]
+    fn selection_bar_leaves_room_for_the_list() {
+        for width in [680., 1200.] {
+            let ctx=egui::Context::default();
+            studio::theme(&ctx);
+            let mut app=App { report:Some(scan_fixture()), ..Default::default() };
+            for selected in [false,true] {
+                if selected {app.selected.extend(app.report.as_ref().unwrap().projects.iter().flat_map(|p|p.items.iter().map(|(path,_)|path.clone())));}
+                let input=egui::RawInput {screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,egui::vec2(width,480.))),..Default::default()};
+                let _=ctx.run(input,|ctx|{
+                    egui::SidePanel::left("sidebar").exact_width(if width<985.{66.}else{202.}).show(ctx,|_|{});
+                    app.selection_bar(ctx);
+                    assert!(ctx.available_rect().height()>365.);
+                });
+            }
+        }
+    }
+    #[test]
     fn keyboard_and_scaled_layout() {
         for scale in [1.25, 1.5] {
             let ctx = egui::Context::default();
