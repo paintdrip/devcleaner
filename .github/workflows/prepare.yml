@@ -1,0 +1,50 @@
+name: Prepare branch
+on:
+  push:
+    branches: [release/workspaces-050]
+permissions:
+  contents: write
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          cargo update --workspace
+          cargo fmt --all
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git add Cargo.lock src tests examples
+          git diff --cached --quiet || (git commit -m 'Lock dependencies and format Rust sources' && git push origin HEAD:release/workspaces-050)
+          grep -inE 'RECYCLEONDELETE|ALLOWUNDO|NUKE' ~/.cargo/registry/src/*/trash-*/src/windows*.rs || true
+          gh api repos/$GITHUB_REPOSITORY/tags --jq '.[].name'
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Fixed fixture baseline and current scan
+        run: |
+          git fetch --depth 1 origin 1a07ac0718b40284bcbae2ae688e392280b62826
+          git worktree add --detach /tmp/previous FETCH_HEAD
+          mkdir -p /tmp/previous/examples
+          cat >/tmp/previous/examples/measure.rs <<'RUST'
+          use std::{fs,sync::atomic::AtomicBool,time::Instant};
+          fn main(){
+           let tmp=tempfile::tempdir().unwrap();
+           let root=tmp.path();
+           for i in 0..120 {
+           let app=root.join(if i%2==0 {"skip"}else{"keep"}).join(format!("app{i}"));
+           fs::create_dir_all(app.join("dist")).unwrap();
+           fs::write(app.join("package.json"),"{}").unwrap();
+           for j in 0..60{fs::write(app.join(format!("dist/{j}")),vec![42u8;4096]).unwrap();}
+           }
+           for iteration in 0..4 {
+           let now=Instant::now();
+           let cancel=AtomicBool::new(false);
+           let mut first=None;
+           let report=devcleaner::scan(root,&cancel,|_|{}).unwrap();first=Some(now.elapsed().as_micros());
+           println!("SAMPLE {iteration} first_us={} total_us={} visited={}",first.unwrap_or_else(||now.elapsed().as_micros()),now.elapsed().as_micros(),report.visited);
+           }
+          }
+          RUST
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/measure"
+          cargo run --release --no-default-features --locked --manifest-path /tmp/previous/Cargo.toml --example measure
+          cargo run --release --no-default-features --locked --example measure
