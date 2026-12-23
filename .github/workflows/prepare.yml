@@ -54,7 +54,7 @@ jobs:
               sleep 3
               import -window "$id" "docs/images/view-$tab.png"
               if [ "$tab" = 0 ]; then
-                xdotool windowsize "$id" 710 620
+                xdotool windowsize "$id" 680 480
                 sleep 2
                 import -window "$id" docs/images/narrow.png
               fi
