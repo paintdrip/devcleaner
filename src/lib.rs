@@ -1,4 +1,5 @@
 pub mod safety;
+pub mod view;
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -11,6 +12,7 @@ pub mod cache;
 #[derive(Clone, Default)]
 pub struct Project {
     pub path: PathBuf,
+    pub stack: String,
     pub kind: &'static str,
     pub modified: std::collections::HashMap<PathBuf, SystemTime>,
     pub latest: Option<SystemTime>,
@@ -119,7 +121,14 @@ pub fn scan(
     cancel: &AtomicBool,
     mut progress: impl FnMut(usize),
 ) -> io::Result<Report> {
-    scan_roots(vec![root.to_owned()], false, false, cancel, &mut progress)
+    scan_roots(
+        vec![root.to_owned()],
+        false,
+        false,
+        cancel,
+        &mut progress,
+        &mut |_| {},
+    )
 }
 
 #[cfg(windows)]
@@ -144,7 +153,7 @@ fn system_roots() -> Vec<PathBuf> {
 }
 
 pub fn scan_system(cancel: &AtomicBool, progress: impl FnMut(usize)) -> io::Result<Report> {
-    scan_roots(system_roots(), true, true, cancel, progress)
+    scan_roots(system_roots(), true, true, cancel, progress, &mut |_| {})
 }
 
 fn excluded(path: &Path) -> bool {
@@ -223,15 +232,37 @@ fn blocked_mounts() -> io::Result<std::collections::HashSet<PathBuf>> {
 }
 
 pub fn scan_caches(cancel: &AtomicBool, progress: impl FnMut(usize)) -> io::Result<Report> {
-    scan_roots(vec![], false, true, cancel, progress)
+    scan_roots(vec![], false, true, cancel, progress, &mut |_| {})
 }
 
+pub fn observe(
+    scope: Option<&Path>,
+    caches_only: bool,
+    cancel: &AtomicBool,
+    progress: impl FnMut(usize),
+    mut current: impl FnMut(&Path),
+) -> io::Result<Report> {
+    let roots = match scope {
+        Some(p) => vec![p.to_owned()],
+        None if caches_only => vec![],
+        None => system_roots(),
+    };
+    scan_roots(
+        roots,
+        scope.is_none() && !caches_only,
+        scope.is_none(),
+        cancel,
+        progress,
+        &mut current,
+    )
+}
 fn scan_roots(
     roots: Vec<PathBuf>,
     system: bool,
     caches: bool,
     cancel: &AtomicBool,
     mut progress: impl FnMut(usize),
+    current: &mut dyn FnMut(&Path),
 ) -> io::Result<Report> {
     #[cfg(target_os = "linux")]
     let blocked = if system {
@@ -314,6 +345,7 @@ fn scan_roots(
         return Err(io::Error::other("Нет доступных дисков"));
     }
     while let Some((dir, mut scope)) = stack.pop() {
+        current(&dir);
         let check = || {
             if cancel.load(Ordering::Relaxed) {
                 Err(io::Error::from(io::ErrorKind::Interrupted))
@@ -395,6 +427,11 @@ fn scan_roots(
         {
             scope = Scope::Source(report.projects.len(), markers);
             report.projects.push(Project {
+                stack: children
+                    .iter()
+                    .filter_map(|(p, _)| view::stack(p))
+                    .collect::<Vec<_>>()
+                    .join(" + "),
                 path: dir.clone(),
                 ..Default::default()
             });

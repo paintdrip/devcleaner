@@ -19,7 +19,7 @@ pub fn exclusions() -> io::Result<Vec<PathBuf>> {
     }
 }
 
-fn save(paths: &[PathBuf]) -> io::Result<()> {
+pub fn save(paths: &[PathBuf]) -> io::Result<()> {
     atomic_write("excluded.json", &serde_json::to_vec_pretty(paths)?)
 }
 pub fn atomic_write(name: &str, bytes: &[u8]) -> io::Result<()> {

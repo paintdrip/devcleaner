@@ -1,8 +1,26 @@
 # DevCleaner
 
-A native Rust desktop app for reviewing project dependencies, build output and caches on Windows and Linux.
+Find large development folders, understand what they contain, and review each move to the system trash. Native Rust desktop application for Windows and Linux.
 
-## Desktop 0.3.1
+**[Download for Windows x64](https://github.com/paintdrip/devcleaner/releases/download/v0.4.0/devcleaner-v0.4.0-windows-x64.zip)** · **[Download for Linux x64](https://github.com/paintdrip/devcleaner/releases/download/v0.4.0/devcleaner-v0.4.0-linux-x64.tar.gz)** · [All releases and checksums](https://github.com/paintdrip/devcleaner/releases)
+
+Extract the archive and run `devcleaner.exe` or `./devcleaner`. Both downloads include the read-only CLI. The desktop interface currently uses Russian.
+
+## Inside the app
+
+Click a category to explore matching folders or choose a bar to inspect a project.
+
+![DevCleaner storage overview with a category breakdown and four projects](docs/images/view-0.png)
+
+### Review before cleanup
+
+Filter by path, logical size, risk and age. Expand a project to check its stack, directory timestamps and recovery warnings. Exclude an individual folder or the entire project. You can remove items again in the final confirmation.
+
+![Expanded project details with risk labels and exclusion controls](docs/images/view-1.png)
+
+*Screens captured from the native Linux app on a synthetic workspace.*
+
+## Scanning and cleanup
 
 - Choose a folder or select **Whole system** for fixed Windows drives or the Linux root tree with common local filesystems. System mode skips common OS and application directories, trash, and on Linux most virtual and remote mounts. It runs with your current permissions. Folder mode can inspect excluded locations directly.
 - Filter by project path or inactivity. The ring shows logical bytes by category. The bars compare the four largest matching projects. Their lengths are relative to the largest one.
