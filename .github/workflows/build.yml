@@ -16,7 +16,7 @@ jobs:
         with:
           shared-key: devcleaner
           cache-on-failure: true
-      - run: cargo fmt --all
+      - run: cargo fmt --all -- --check
       - run: cargo test --locked --no-default-features
       - name: Test disposable Docker engine
         if: runner.os == 'Linux'
@@ -25,7 +25,8 @@ jobs:
           set -euo pipefail
           tmp=$(mktemp -d /tmp/tmp.XXXXXXXXXX)
           sock=$tmp/test.sock
-          sudo dockerd --host "unix://$sock" --group "$(id -gn)" --data-root "$tmp/data" --exec-root "$tmp/exec" --pidfile "$tmp/test.pid" --storage-driver vfs --bridge none --iptables=false --ip6tables=false --ip-forward=false --ip-masq=false >"$tmp/daemon.log" 2>&1 &
+          echo '{}' > "$tmp/daemon.json"
+          sudo dockerd --config-file "$tmp/daemon.json" --containerd-namespace "devcleaner-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --containerd-plugins-namespace "devcleaner-plugins-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --host "unix://$sock" --group "$(id -gn)" --data-root "$tmp/data" --exec-root "$tmp/exec" --pidfile "$tmp/test.pid" --storage-driver vfs --bridge none --iptables=false --ip6tables=false --ip-forward=false --ip-masq=false >"$tmp/daemon.log" 2>&1 &
           trap 'if [[ -f "$tmp/test.pid" ]]; then sudo kill "$(cat "$tmp/test.pid")"; fi' EXIT
           unset DOCKER_CONTEXT DOCKER_HOST DOCKER_TLS_VERIFY DOCKER_CERT_PATH
           cli=(docker --host "unix://$sock")
