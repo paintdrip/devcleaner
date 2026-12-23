@@ -1,6 +1,6 @@
 {
-  "tag": "v0.3.1",
-  "commit": "3355b2f18e0e3ae553cc059a8256b4f0d09bbbfb",
-  "run": 51382275287,
-  "notes": "Review risk and full paths before moving folders to the system trash. Remove individual items from the confirmation list. Content checks reject changed or unreadable folders. Recommendations are restricted to recognized Python bytecode. Close active writers before cleanup. History retains up to 500 records and can be cleared separately. Link-containing directories are skipped conservatively.\n\n**Windows x64**: extract the ZIP and open `devcleaner.exe`.\n\n**Linux x64**: extract the tar.gz and run `./devcleaner` in a graphical session. Both archives include the read-only CLI and license. Verify downloads with SHA256SUMS.txt."
+  "tag": "v0.4.0",
+  "commit": "cbdd060d914884f2c486c3bec0140a37ce6cec67",
+  "run": 51384024480,
+  "notes": "Explore storage with an interactive category chart and four project bars. Filter folders by size, age and risk, open project details, and exclude specific directories. The desktop sidebar includes scan results, package caches, history and settings. The README includes native Linux screenshots from synthetic data.\n\n**Windows x64**: extract the ZIP and open `devcleaner.exe`.\n\n**Linux x64**: extract the tar.gz and run `./devcleaner` in a graphical session. Both archives include the read-only CLI and license. Verify downloads with SHA256SUMS.txt."
 }
