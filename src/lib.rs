@@ -1,4 +1,5 @@
 pub mod safety;
+pub mod snapshots;
 pub mod view;
 use std::{
     fs, io,
@@ -128,6 +129,8 @@ pub fn scan(
         cancel,
         &mut progress,
         &mut |_| {},
+        &[],
+        &mut |_, _| {},
     )
 }
 
@@ -153,7 +156,16 @@ fn system_roots() -> Vec<PathBuf> {
 }
 
 pub fn scan_system(cancel: &AtomicBool, progress: impl FnMut(usize)) -> io::Result<Report> {
-    scan_roots(system_roots(), true, true, cancel, progress, &mut |_| {})
+    scan_roots(
+        system_roots(),
+        true,
+        true,
+        cancel,
+        progress,
+        &mut |_| {},
+        &[],
+        &mut |_, _| {},
+    )
 }
 
 fn excluded(path: &Path) -> bool {
@@ -232,7 +244,16 @@ fn blocked_mounts() -> io::Result<std::collections::HashSet<PathBuf>> {
 }
 
 pub fn scan_caches(cancel: &AtomicBool, progress: impl FnMut(usize)) -> io::Result<Report> {
-    scan_roots(vec![], false, true, cancel, progress, &mut |_| {})
+    scan_roots(
+        vec![],
+        false,
+        true,
+        cancel,
+        progress,
+        &mut |_| {},
+        &[],
+        &mut |_, _| {},
+    )
 }
 
 pub fn observe(
@@ -254,6 +275,34 @@ pub fn observe(
         cancel,
         progress,
         &mut current,
+        &[],
+        &mut |_, _| {},
+    )
+}
+pub fn workspace(
+    roots: Vec<PathBuf>,
+    system: bool,
+    caches: bool,
+    excluded: &[PathBuf],
+    cancel: &AtomicBool,
+    progress: impl FnMut(usize),
+    mut current: impl FnMut(&Path),
+    mut found: impl FnMut(&Path, u64),
+) -> io::Result<Report> {
+    let roots = if system {
+        system_roots()
+    } else {
+        snapshots::normalize(roots)
+    };
+    scan_roots(
+        roots,
+        system,
+        caches,
+        cancel,
+        progress,
+        &mut current,
+        excluded,
+        &mut found,
     )
 }
 fn scan_roots(
@@ -263,6 +312,8 @@ fn scan_roots(
     cancel: &AtomicBool,
     mut progress: impl FnMut(usize),
     current: &mut dyn FnMut(&Path),
+    skip: &[PathBuf],
+    found: &mut dyn FnMut(&Path, u64),
 ) -> io::Result<Report> {
     #[cfg(target_os = "linux")]
     let blocked = if system {
@@ -273,6 +324,18 @@ fn scan_roots(
     let mut report = Report::default();
     let mut stack = Vec::new();
     for root in &roots {
+        if root
+            .ancestors()
+            .skip(1)
+            .filter(|p| !p.as_os_str().is_empty())
+            .any(|p| fs::symlink_metadata(p).is_ok_and(|m| link(&m)))
+        {
+            return Err(io::Error::other("Linked root ancestor"));
+        }
+        if snapshots::inside(root, skip) {
+            report.excluded += 1;
+            continue;
+        }
         let meta = match fs::symlink_metadata(root) {
             Ok(m) => m,
             Err(_) if system => {
@@ -297,7 +360,7 @@ fn scan_roots(
     let mut cache_roots = std::collections::HashSet::new();
     if caches {
         for (kind, path) in cache::locations() {
-            if !cache_roots.insert(path.clone()) {
+            if snapshots::inside(&path, skip) || !cache_roots.insert(path.clone()) {
                 continue;
             }
             if !path.is_absolute()
@@ -316,6 +379,9 @@ fn scan_roots(
             while let Some(dir) = queue.pop() {
                 if cancel.load(Ordering::Relaxed) {
                     return Err(io::ErrorKind::Interrupted.into());
+                }
+                if snapshots::inside(&dir, skip) {
+                    continue;
                 }
                 if kind == "Maven" && !cache::maven_download(&dir) {
                     if dir.join("_remote.repositories").exists() {
@@ -341,10 +407,13 @@ fn scan_roots(
             }
         }
     }
-    if stack.is_empty() && !roots.is_empty() {
+    if stack.is_empty() && !roots.is_empty() && report.excluded == 0 {
         return Err(io::Error::other("Нет доступных дисков"));
     }
     while let Some((dir, mut scope)) = stack.pop() {
+        if snapshots::inside(&dir, skip) {
+            continue;
+        }
         current(&dir);
         let check = || {
             if cancel.load(Ordering::Relaxed) {
@@ -381,7 +450,13 @@ fn scan_roots(
                 report.errors += 1;
                 continue;
             };
+            if meta.is_dir() && snapshots::inside(&path, skip) {
+                mark_incomplete();
+                report.excluded += 1;
+                continue;
+            }
             if link(&meta) {
+                mark_incomplete();
                 report.links += 1;
                 continue;
             }
@@ -409,7 +484,12 @@ fn scan_roots(
             }
         }
         // Classify siblings only after seeing every manifest, regardless of iteration order.
-        if !matches!(scope, Scope::Artifact(..)) && markers.venv && cache::environment(&dir) {
+        if !matches!(scope, Scope::Artifact(..))
+            && markers.venv
+            && !snapshots::inside(&dir.join("bin"), skip)
+            && !snapshots::inside(&dir.join("Scripts"), skip)
+            && cache::environment(&dir)
+        {
             if cache::active(&dir) {
                 report.excluded += 1;
                 continue;
@@ -477,10 +557,21 @@ fn scan_roots(
                         let project = &mut report.projects[id];
                         project.latest = project.latest.max(meta.modified().ok());
                     }
-                    Scope::Artifact(id, index) => report.projects[id].items[index].1 += meta.len(),
+                    Scope::Artifact(id, index) => {
+                        let item = &mut report.projects[id].items[index];
+                        let first = item.1 == 0;
+                        item.1 += meta.len();
+                        if first || report.visited % 128 == 0 {
+                            found(&item.0, item.1)
+                        }
+                    }
                     Scope::Outside => (),
                 }
             }
+        }
+        if let Scope::Artifact(id, index) = scope {
+            let item = &report.projects[id].items[index];
+            found(&item.0, item.1);
         }
     }
     report.excluded += unsafe_items.len();
@@ -490,22 +581,29 @@ fn scan_roots(
             .retain(|(path, _)| !unsafe_items.contains(path));
     }
     for project in &mut report.projects {
-        project
-            .items
-            .retain(|(path, n)| match safety::inspect_with(path, cancel) {
-                Ok(stamp) if stamp.bytes == *n => {
-                    report.stamps.insert(path.clone(), stamp);
-                    true
+        project.items.retain(|(path, n)| {
+            !skip.iter().any(|e| cache::overlaps(e, path))
+                && match safety::inspect_with(path, cancel) {
+                    Ok(stamp) if stamp.bytes == *n => {
+                        found(path, *n);
+                        report.stamps.insert(path.clone(), stamp);
+                        true
+                    }
+                    Err(e) if e.kind() == io::ErrorKind::InvalidData => {
+                        report.excluded += 1;
+                        false
+                    }
+                    _ => {
+                        report.errors += 1;
+                        false
+                    }
                 }
-                _ => {
-                    report.excluded += 1;
-                    false
-                }
-            });
+        });
     }
     if cancel.load(Ordering::Relaxed) {
         return Err(io::ErrorKind::Interrupted.into());
     }
+    progress(report.visited);
     report
         .projects
         .sort_by_cached_key(|p| std::cmp::Reverse(p.bytes()));

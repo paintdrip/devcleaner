@@ -2,7 +2,7 @@
 
 Find large development folders, understand what they contain, and review each move to the system trash. Native Rust desktop application for Windows and Linux.
 
-**[Download for Windows x64](https://github.com/paintdrip/devcleaner/releases/download/v0.4.0/devcleaner-v0.4.0-windows-x64.zip)** · **[Download for Linux x64](https://github.com/paintdrip/devcleaner/releases/download/v0.4.0/devcleaner-v0.4.0-linux-x64.tar.gz)** · [All releases and checksums](https://github.com/paintdrip/devcleaner/releases)
+**[Download for Windows x64](https://github.com/paintdrip/devcleaner/releases/download/v0.5.0/devcleaner-v0.5.0-windows-x64.zip)** · **[Download for Linux x64](https://github.com/paintdrip/devcleaner/releases/download/v0.5.0/devcleaner-v0.5.0-linux-x64.tar.gz)** · [All releases and checksums](https://github.com/paintdrip/devcleaner/releases)
 
 Extract the archive and run `devcleaner.exe` or `./devcleaner`. Both downloads include the read-only CLI. The desktop interface currently uses Russian.
 
@@ -49,7 +49,23 @@ Install stable Rust with Cargo and a platform linker (MSVC C++ build tools on Wi
 cargo run --release
 ```
 
-The interface is in Russian. Cancel discards partial results.
+The interface is in Russian. Cancelled previews stay read-only and do not replace completed snapshots.
+
+### Workspaces and snapshots
+
+Save a named set of folders from the sidebar. Nested folders are scanned once. User exclusions are applied before descent. Live results are provisional. Completed scans store the latest local JSON snapshot per scope and exclusion list, alongside workspaces.json in the app data directory. Paths are stored in plain text. The growth section shows the five largest increases. Changed exclusion lists start a new baseline.
+
+### Read-only CLI
+
+```sh
+devcleaner-cli scan ./projects --json --min-size 1048576 --older-than 30
+```
+
+The minimum is inclusive in logical bytes. Age is the minimum number of full 24-hour days since the newest observed change in the folder. Both flags accept non-negative integers. JSON contains `items` (project, path, bytes, age_days), filtered `logical_bytes`, visited, errors, excluded and links. Unknown ages are null and excluded by a positive age filter.
+
+### Reproduce a scan
+
+Run `cargo run --release --no-default-features --locked --example measure` on Linux. Set `SKIP_HALF=1` to exclude one subtree. Each run creates 120 projects with 60 files of 4096 bytes each. The first result is provisional. Compare total times at equal visited counts before drawing conclusions.
 
 ### Terminal and tests
 

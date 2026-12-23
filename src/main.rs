@@ -24,16 +24,19 @@ use devcleaner::safety::{risk, Stamp};
 const LEVEL: [&str; 3] = ["Низкий", "Средний", "Высокий"];
 type Item = (PathBuf, PathBuf, u64, Stamp, String);
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 enum Scope {
+    Set(String, Vec<PathBuf>),
     Folder(PathBuf),
     System,
     Caches,
 }
 
+type Partial = Arc<std::sync::Mutex<std::collections::BTreeMap<PathBuf, u64>>>;
 struct Job {
     handle: JoinHandle<io::Result<Report>>,
     cancel: Arc<AtomicBool>,
+    partial: Partial,
     current: Arc<std::sync::Mutex<PathBuf>>,
     progress: Arc<AtomicUsize>,
 }
@@ -51,6 +54,11 @@ struct App {
     history: String,
     clear_log: bool,
     smoke: bool,
+    sets_open: bool,
+    sets: state::Sets,
+    set_name: String,
+    delta: String,
+    incomplete: Vec<(PathBuf, u64)>,
     tab: usize,
     focus: Option<PathBuf>,
     criteria: devcleaner::view::Filter,
@@ -90,6 +98,10 @@ impl App {
         self.filtered = None;
         self.filter = if self.tab == 2 { 3 } else { 0 };
         self.message.clear();
+        self.incomplete.clear();
+        self.delta.clear();
+        self.sets_open = false;
+        self.exclusions_open = false;
         self.selected.clear();
         self.search.clear();
         self.age = 0;
@@ -99,22 +111,35 @@ impl App {
         let (stop, count) = (cancel.clone(), progress.clone());
         let current = Arc::new(std::sync::Mutex::new(PathBuf::new()));
         let path = current.clone();
+        let partial = Partial::default();
+        let data = partial.clone();
+        let skip = self.excluded.clone();
         let handle = thread::spawn(move || {
             let update = |n| count.store(n, Ordering::Relaxed);
-            let root = if let Scope::Folder(ref p) = scope {
-                Some(p.as_path())
-            } else {
-                None
+            let roots = match &scope {
+                Scope::Folder(p) => vec![p.clone()],
+                Scope::Set(_, paths) => paths.clone(),
+                _ => vec![],
             };
-            devcleaner::observe(root, matches!(scope, Scope::Caches), &stop, update, |p| {
-                path.lock().unwrap().clone_from(&p.to_path_buf())
-            })
+            devcleaner::workspace(
+                roots,
+                matches!(scope, Scope::System),
+                matches!(scope, Scope::System | Scope::Caches),
+                &skip,
+                &stop,
+                update,
+                |p| path.lock().unwrap().clone_from(&p.to_path_buf()),
+                |p, n| {
+                    data.lock().unwrap().insert(p.to_owned(), n);
+                },
+            )
         });
         self.job = Some(Job {
             handle,
             cancel,
             progress,
             current,
+            partial,
         });
     }
 
@@ -124,16 +149,41 @@ impl App {
             .as_ref()
             .is_some_and(|job| job.handle.is_finished())
         {
-            match self.job.take().unwrap().handle.join() {
+            let job = self.job.take().unwrap();
+            match job.handle.join() {
+                Ok(Ok(_)) if job.cancel.load(Ordering::Relaxed) => {
+                    self.message = "Незавершённый отчёт. Очистка отключена".into();
+                    self.incomplete = job
+                        .partial
+                        .lock()
+                        .unwrap()
+                        .iter()
+                        .map(|(p, n)| (p.clone(), *n))
+                        .collect();
+                }
                 Ok(Ok(report)) => {
                     self.free = report
                         .projects
                         .first()
                         .and_then(|p| fs2::available_space(&p.path).ok());
+                    if report.errors == 0 {
+                        self.delta =
+                            state::compare(self.scope.as_ref().unwrap(), &self.excluded, &report)
+                                .unwrap_or_else(|e| e.to_string());
+                    } else {
+                        self.delta = "Ошибки чтения. Снимок не сохранён".into()
+                    }
                     self.report = Some(report);
                 }
                 Ok(Err(e)) if e.kind() == io::ErrorKind::Interrupted => {
-                    self.message = "Сканирование остановлено".into()
+                    self.message = "Незавершённый отчёт. Очистка отключена".into();
+                    self.incomplete = job
+                        .partial
+                        .lock()
+                        .unwrap()
+                        .iter()
+                        .map(|(p, n)| (p.clone(), *n))
+                        .collect();
                 }
                 Ok(Err(e)) => self.message = e.to_string(),
                 Err(_) => self.message = "Ошибка сканирования".into(),
@@ -397,6 +447,10 @@ impl App {
             }
         }
 
+        ui.collapsing("Что выросло с прошлого раза?", |ui| {
+            ui.label(&self.delta);
+        });
+        ui.weak("Логический размер. Жёсткие ссылки, сжатие и разреженные файлы влияют на занятое место.");
         ui.horizontal_wrapped(|ui| {
             if ui.button("Выбрать рекомендованное").clicked() {
                 self.selected.clear();
@@ -673,7 +727,10 @@ impl eframe::App for App {
                                 3 => self.show_history(),
                                 4 => self.exclusions_open = true,
                                 2 if self.report.is_none()
-                                    || matches!(self.scope, Some(Scope::Folder(_))) =>
+                                    || matches!(
+                                        self.scope,
+                                        Some(Scope::Folder(_) | Scope::Set(..))
+                                    ) =>
                                 {
                                     self.start(Scope::Caches)
                                 }
@@ -681,6 +738,9 @@ impl eframe::App for App {
                             }
                         }
                         ui.add_space(4.);
+                    }
+                    if ui.button("Наборы папок").clicked() {
+                        self.sets_open = true;
                     }
                 });
                 ui.with_layout(egui::Layout::bottom_up(egui::Align::LEFT), |ui| {
@@ -714,6 +774,7 @@ impl eframe::App for App {
             ui.separator();
             if let Some(scope) = &self.scope {
                 ui.colored_label(MUTED, match scope {
+                    Scope::Set(name,paths)=>format!("{name}  /  {} папок",paths.len()),
                     Scope::Folder(p) => p.display().to_string(),
                     Scope::Caches => "Кэши пакетов   /   npm, Yarn, pnpm, pip, Cargo, Gradle, Maven".into(),
                     Scope::System => "Вся система   /   Локальные диски без служебных каталогов".into(),
@@ -727,7 +788,12 @@ impl eframe::App for App {
                     ui.heading("Ищем проекты");
                     ui.label(job.current.lock().unwrap().display().to_string());
                     ui.label(format!("Проверено объектов: {}", job.progress.load(Ordering::Relaxed)));
+                    let partial=job.partial.lock().unwrap();
+                    ui.label(format!("Предварительно найдено: {}",partial.len()));
+                    for (p,n) in partial.iter().take(6){ui.label(format!("{}    {}",size(*n),p.display()));}
                 });
+            } else if !self.incomplete.is_empty(){
+                egui::ScrollArea::vertical().show(ui,|ui|{for (p,n) in &self.incomplete{ui.label(format!("{}    {}",size(*n),p.display()));}});
             } else if self.report.is_none() {
                 ui.vertical_centered(|ui| {
                     ui.add_space(60.);
@@ -749,6 +815,13 @@ impl eframe::App for App {
                 egui::ScrollArea::vertical().id_salt((self.tab,self.page)).auto_shrink([false,false]).show(ui,|ui|{ui.add_enabled_ui(self.cleaning.is_none(), |ui| self.results(ui));});
             }
         });
+        if self.sets_open
+            && self.cleaning.is_none()
+            && self.preview.is_empty()
+            && self.job.is_none()
+        {
+            self.workspaces(ctx);
+        }
         self.preferences(ctx);
         self.confirm(ctx);
         if self.smoke && self.job.is_none() {
@@ -836,6 +909,7 @@ fn main() -> eframe::Result {
                 app.message = format!("Журнал недоступен: {e}");
             }
             app.excluded = state::exclusions()?;
+            app.sets = state::sets()?;
             if std::env::args().nth(1).as_deref() == Some("--demo") {
                 app.start(Scope::Folder(std::env::args_os().nth(2).unwrap().into()));
                 app.navigate(if std::env::args().nth(3).as_deref() == Some("1") {

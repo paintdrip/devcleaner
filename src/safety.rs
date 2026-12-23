@@ -30,7 +30,10 @@ pub fn inspect_with(path: &Path, cancel: &AtomicBool) -> io::Result<Stamp> {
             || matches!(name.as_str(), ".git" | ".hg" | ".svn")
             || (!m.is_dir() && !m.is_file())
         {
-            return Err(io::Error::other("Ссылка, репозиторий или специальный файл"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "Ссылка, репозиторий или специальный файл",
+            ));
         }
         let raw = p.as_os_str().as_encoded_bytes();
         hash.update(&raw.len().to_le_bytes()).update(raw);

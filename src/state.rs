@@ -3,7 +3,7 @@ use devcleaner::cache::protected;
 use devcleaner::safety::*;
 use std::fs;
 
-fn location(name: &str) -> io::Result<PathBuf> {
+pub fn location(name: &str) -> io::Result<PathBuf> {
     let dir = dirs::data_local_dir()
         .ok_or_else(|| io::Error::other("Нет папки данных"))?
         .join("DevCleaner");
@@ -197,4 +197,82 @@ pub fn cleanup(items: Vec<Item>) -> (Vec<PathBuf>, Vec<String>) {
         }
     }
     (done, errors)
+}
+
+pub type Sets = std::collections::BTreeMap<String, Vec<PathBuf>>;
+pub fn sets() -> io::Result<Sets> {
+    match fs::read(location("workspaces.json")?) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Sets::new()),
+        data => Ok(serde_json::from_slice(&data?)?),
+    }
+}
+pub fn compare(scope: &Scope, excluded: &[PathBuf], report: &Report) -> io::Result<String> {
+    use devcleaner::snapshots::*;
+    let mut denied = excluded.to_vec();
+    denied.sort();
+    let key = blake3::hash(format!("v1 {scope:?} {denied:?}").as_bytes()).to_hex();
+    let name = format!("scan-{key}.json");
+    let after = snapshot(report);
+    let message = match fs::read(location(&name)?) {
+        Ok(bytes) => {
+            let changes = growth(&serde_json::from_slice(&bytes)?, &after);
+            if changes.is_empty() {
+                "Рост не обнаружен".into()
+            } else {
+                changes
+                    .iter()
+                    .take(5)
+                    .map(|(p, n)| format!("+{}   {}", size(*n), p.display()))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            }
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => "Первый снимок для этой области".into(),
+        Err(e) => return Err(e),
+    };
+    atomic_write(&name, &serde_json::to_vec(&after)?)?;
+    Ok(message)
+}
+impl App {
+    pub fn workspaces(&mut self, ctx: &egui::Context) {
+        let mut launch = None;
+        egui::Window::new("Рабочие папки")
+            .open(&mut self.sets_open)
+            .show(ctx, |ui| {
+                ui.text_edit_singleline(&mut self.set_name);
+                let name = self.set_name.trim().to_owned();
+                if ui
+                    .add_enabled(
+                        !name.is_empty() && !self.sets.contains_key(&name),
+                        egui::Button::new("Выбрать папки и сохранить"),
+                    )
+                    .clicked()
+                {
+                    if let Some(paths) = rfd::FileDialog::new().pick_folders() {
+                        self.sets
+                            .insert(name.clone(), devcleaner::snapshots::normalize(paths));
+                        self.set_name.clear();
+                        if let Err(e) = serde_json::to_vec(&self.sets)
+                            .map_err(io::Error::other)
+                            .and_then(|v| atomic_write("workspaces.json", &v))
+                        {
+                            self.message = e.to_string();
+                            self.sets.remove(&name);
+                        }
+                    }
+                }
+                for (key, paths) in &self.sets {
+                    if ui.button(key.as_str()).clicked() {
+                        launch = Some(Scope::Set(key.clone(), paths.clone()))
+                    }
+                    for p in paths {
+                        ui.weak(p.display().to_string());
+                    }
+                }
+            });
+        if let Some(scope) = launch {
+            self.sets_open = false;
+            self.start(scope)
+        }
+    }
 }
