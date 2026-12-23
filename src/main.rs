@@ -8,7 +8,10 @@ use std::{
     collections::HashSet,
     io,
     path::PathBuf,
-    sync::{atomic::{AtomicBool, AtomicUsize, Ordering}, Arc},
+    sync::{
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+        Arc,
+    },
     thread::{self, JoinHandle},
     time::Duration,
 };
@@ -20,7 +23,11 @@ const BG: Color32 = Color32::from_rgb(14, 20, 32);
 type Item = (PathBuf, PathBuf, u64);
 
 #[derive(Clone)]
-enum Scope { Folder(PathBuf), System, Caches }
+enum Scope {
+    Folder(PathBuf),
+    System,
+    Caches,
+}
 
 struct Job {
     handle: JoinHandle<io::Result<Report>>,
@@ -49,8 +56,12 @@ struct App {
 }
 
 fn action(ui: &mut Ui, title: &str) -> bool {
-    ui.add(egui::Button::new(RichText::new(title).color(BG).strong())
-        .fill(ACCENT).corner_radius(8.)).clicked()
+    ui.add(
+        egui::Button::new(RichText::new(title).color(BG).strong())
+            .fill(ACCENT)
+            .corner_radius(8.),
+    )
+    .clicked()
 }
 
 impl App {
@@ -75,15 +86,24 @@ impl App {
                 Scope::Folder(root) => scan(&root, &stop, update),
             }
         });
-        self.job = Some(Job { handle, cancel, progress });
+        self.job = Some(Job {
+            handle,
+            cancel,
+            progress,
+        });
     }
 
     fn poll(&mut self, ctx: &egui::Context) {
-        if self.job.as_ref().is_some_and(|job| job.handle.is_finished()) {
+        if self
+            .job
+            .as_ref()
+            .is_some_and(|job| job.handle.is_finished())
+        {
             match self.job.take().unwrap().handle.join() {
                 Ok(Ok(report)) => self.report = Some(report),
-                Ok(Err(e)) if e.kind() == io::ErrorKind::Interrupted =>
-                    self.message = "Сканирование остановлено".into(),
+                Ok(Err(e)) if e.kind() == io::ErrorKind::Interrupted => {
+                    self.message = "Сканирование остановлено".into()
+                }
                 Ok(Err(e)) => self.message = e.to_string(),
                 Err(_) => self.message = "Ошибка сканирования".into(),
             }
@@ -93,17 +113,24 @@ impl App {
             match self.cleaning.take().unwrap().join() {
                 Ok((done, errors)) => {
                     self.filtered = None;
-                    if self.history_open { self.show_history(); }
+                    if self.history_open {
+                        self.show_history();
+                    }
                     let count = done.len();
                     let moved: HashSet<_> = done.into_iter().collect();
                     if let Some(report) = &mut self.report {
                         for project in &mut report.projects {
-                            project.items.retain(|(path,_)| !moved.contains(path));
+                            project.items.retain(|(path, _)| !moved.contains(path));
                         }
-                        report.projects.sort_by_cached_key(|p| std::cmp::Reverse(p.bytes()));
+                        report
+                            .projects
+                            .sort_by_cached_key(|p| std::cmp::Reverse(p.bytes()));
                     }
-                    self.message = format!("В корзине: {count}   •   Ошибок: {}   {}", errors.len(),
-                        errors.first().map_or("", String::as_str));
+                    self.message = format!(
+                        "В корзине: {count}   •   Ошибок: {}   {}",
+                        errors.len(),
+                        errors.first().map_or("", String::as_str)
+                    );
                 }
                 Err(_) => self.message = "Очистка прервана. Повторите сканирование.".into(),
             }
@@ -114,7 +141,9 @@ impl App {
     }
 
     fn confirm(&mut self, ctx: &egui::Context) {
-        if self.preview.is_empty() { return; }
+        if self.preview.is_empty() {
+            return;
+        }
         egui::Modal::new(egui::Id::new("review")).show(ctx, |ui| {
             ui.set_width(570.);
             ui.heading(format!("В корзину  •  {} папок  /  {}", self.preview.len(),
@@ -140,19 +169,41 @@ impl App {
     fn results(&mut self, ui: &mut Ui) {
         let Some(report) = &self.report else { return };
         ui.horizontal(|ui| {
-            let changed = ui.add(egui::TextEdit::singleline(&mut self.search)
-                .desired_width(245.).hint_text("Найти проект по пути")).changed();
-            if changed { self.selected.clear(); self.page = 0; self.filtered = None; }
+            let changed = ui
+                .add(
+                    egui::TextEdit::singleline(&mut self.search)
+                        .desired_width(245.)
+                        .hint_text("Найти проект по пути"),
+                )
+                .changed();
+            if changed {
+                self.selected.clear();
+                self.page = 0;
+                self.filtered = None;
+            }
             ui.label("Возраст папок");
             for days in [0, 30, 90, 180] {
-                let label = if days == 0 { "Все".into() } else { format!("{days}+ дн.") };
-                if ui.selectable_value(&mut self.age, days, label).changed() { self.selected.clear(); self.page = 0; self.filtered = None; }
+                let label = if days == 0 {
+                    "Все".into()
+                } else {
+                    format!("{days}+ дн.")
+                };
+                if ui.selectable_value(&mut self.age, days, label).changed() {
+                    self.selected.clear();
+                    self.page = 0;
+                    self.filtered = None;
+                }
             }
         });
         ui.horizontal(|ui| {
-            for (i,label) in ["Все", "Проекты", "Окружения Python", "Кэши пакетов"].iter().enumerate() {
+            for (i, label) in ["Все", "Проекты", "Окружения Python", "Кэши пакетов"]
+                .iter()
+                .enumerate()
+            {
                 if ui.selectable_value(&mut self.filter, i, *label).changed() {
-                    self.selected.clear(); self.page = 0; self.filtered = None;
+                    self.selected.clear();
+                    self.page = 0;
+                    self.filtered = None;
                 }
             }
             ui.weak("Возраст по изменениям файлов, не по запускам");
@@ -161,19 +212,35 @@ impl App {
             let query = self.search.to_lowercase();
             let mut list = Vec::new();
             for p in &report.projects {
-                let kind = match p.kind { "" => 1, "Python venv" => 2, _ => 3 };
-                if self.filter != 0 && kind != self.filter { continue; }
+                let kind = match p.kind {
+                    "" => 1,
+                    "Python venv" => 2,
+                    _ => 3,
+                };
+                if self.filter != 0 && kind != self.filter {
+                    continue;
+                }
                 let mut row = p.clone();
-                let matches = query.is_empty() || p.kind.to_lowercase().contains(&query)
+                let matches = query.is_empty()
+                    || p.kind.to_lowercase().contains(&query)
                     || p.path.to_string_lossy().to_lowercase().contains(&query);
-                row.items.retain(|(path,_)| {
+                row.items.retain(|(path, _)| {
                     (matches || path.to_string_lossy().to_lowercase().contains(&query))
                         && !devcleaner::cache::protected(path, &self.excluded)
-                        && (self.age == 0 || p.modified.get(path).is_some_and(|t|
-                            t.elapsed().unwrap_or_default().as_secs()/86400 >= self.age))
+                        && (self.age == 0
+                            || p.modified.get(path).is_some_and(|t| {
+                                t.elapsed().unwrap_or_default().as_secs() / 86400 >= self.age
+                            }))
                 });
-                if !row.items.is_empty() || (p.items.is_empty() && matches && self.age==0 && p.kind.is_empty()
-                    && !devcleaner::cache::protected(&p.path, &self.excluded)) { list.push(row); }
+                if !row.items.is_empty()
+                    || (p.items.is_empty()
+                        && matches
+                        && self.age == 0
+                        && p.kind.is_empty()
+                        && !devcleaner::cache::protected(&p.path, &self.excluded))
+                {
+                    list.push(row);
+                }
             }
             list.sort_by_cached_key(|p| std::cmp::Reverse(p.bytes()));
             list
@@ -181,15 +248,34 @@ impl App {
         let rows: Vec<_> = projects.iter().collect();
         charts::dashboard(ui, &rows);
         ui.horizontal(|ui| {
-            ui.strong(format!("Группы  {} / {}", rows.len(), report.projects.len()));
-            ui.label(format!("Ошибок: {}", report.errors)).on_hover_text(format!("Ссылок: {}   Исключено: {}",report.links, report.excluded));
-            if ui.button("Выбрать всё").on_hover_text("Все подходящие папки на всех страницах").clicked() {
-                self.selected = rows.iter().flat_map(|p| p.items.iter().map(|i| i.0.clone())).collect();
+            ui.strong(format!(
+                "Группы  {} / {}",
+                rows.len(),
+                report.projects.len()
+            ));
+            ui.label(format!("Ошибок: {}", report.errors))
+                .on_hover_text(format!(
+                    "Ссылок: {}   Исключено: {}",
+                    report.links, report.excluded
+                ));
+            if ui
+                .button("Выбрать всё")
+                .on_hover_text("Все подходящие папки на всех страницах")
+                .clicked()
+            {
+                self.selected = rows
+                    .iter()
+                    .flat_map(|p| p.items.iter().map(|i| i.0.clone()))
+                    .collect();
             }
             ui.label(format!("{} папок", self.selected.len()));
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let bytes = rows.iter().flat_map(|p| &p.items)
-                    .filter(|(path,_)| self.selected.contains(path)).map(|i| i.1).sum();
+                let bytes = rows
+                    .iter()
+                    .flat_map(|p| &p.items)
+                    .filter(|(path, _)| self.selected.contains(path))
+                    .map(|i| i.1)
+                    .sum();
                 ui.add_enabled_ui(!self.selected.is_empty(), |ui| {
                     if action(ui, &format!("Очистить  •  {}", size(bytes))) {
                         for p in &rows {
@@ -200,48 +286,120 @@ impl App {
                             }
                         }
                     }
-                    if ui.button("Сбросить").clicked() { self.selected.clear(); }
+                    if ui.button("Сбросить").clicked() {
+                        self.selected.clear();
+                    }
                 });
             });
         });
         ui.separator();
-        if rows.is_empty() { ui.label("Проектов по этим условиям нет."); }
+        if rows.is_empty() {
+            ui.label("Проектов по этим условиям нет.");
+        }
         const PAGE: usize = 60;
         let pages = rows.len().div_ceil(PAGE);
         if pages > 1 {
             ui.horizontal(|ui| {
-                if ui.add_enabled(self.page > 0, egui::Button::new("Назад")).clicked() { self.page -= 1; }
+                if ui
+                    .add_enabled(self.page > 0, egui::Button::new("Назад"))
+                    .clicked()
+                {
+                    self.page -= 1;
+                }
                 ui.label(format!("{} / {}", self.page + 1, pages));
-                if ui.add_enabled(self.page + 1 < pages, egui::Button::new("Далее")).clicked() { self.page += 1; }
-                ui.colored_label(MUTED, format!("Выбрано на всех страницах: {}", self.selected.len()));
+                if ui
+                    .add_enabled(self.page + 1 < pages, egui::Button::new("Далее"))
+                    .clicked()
+                {
+                    self.page += 1;
+                }
+                ui.colored_label(
+                    MUTED,
+                    format!("Выбрано на всех страницах: {}", self.selected.len()),
+                );
             });
         }
-        egui::ScrollArea::vertical().id_salt(self.page).auto_shrink([false,false]).show(ui, |ui| {
-            for (idx,p) in rows.into_iter().enumerate().skip(self.page * PAGE).take(PAGE) {
-                let age = if p.kind.is_empty() { p.days().map_or_else(|| "проект".into(), |d| format!("проект: {d} дн.")) } else { p.kind.to_owned() };
-                egui::Frame::new().fill(CARD).inner_margin(10).corner_radius(10.).show(ui, |ui| {
-                    ui.set_min_width(ui.available_width());
-                    let count = p.items.iter().filter(|i| self.selected.contains(&i.0)).count();
-                    let title_path = if p.items.len()==1 && !p.kind.is_empty() { &p.items[0].0 } else { &p.path };
-                    let title = format!("{}    /    {}    /    Выбрано {}/{}     {}", size(p.bytes()), age, count, p.items.len(), title_path.display());
-                    egui::CollapsingHeader::new(RichText::new(title).size(15.))
-                        .id_salt((&p.path, p.kind, idx)).default_open(!p.items.is_empty() && report.projects.len() <= 5)
+        egui::ScrollArea::vertical()
+            .id_salt(self.page)
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
+                for (idx, p) in rows
+                    .into_iter()
+                    .enumerate()
+                    .skip(self.page * PAGE)
+                    .take(PAGE)
+                {
+                    let age = if p.kind.is_empty() {
+                        p.days()
+                            .map_or_else(|| "проект".into(), |d| format!("проект: {d} дн."))
+                    } else {
+                        p.kind.to_owned()
+                    };
+                    egui::Frame::new()
+                        .fill(CARD)
+                        .inner_margin(10)
+                        .corner_radius(10.)
                         .show(ui, |ui| {
-                            if p.items.is_empty() { ui.weak("Нет каталогов для очистки"); }
-                            for (path, bytes) in &p.items {
-                                let mut checked = self.selected.contains(path);
-                                let name = path.strip_prefix(&p.path).unwrap_or(path).display();
-                                let days = p.modified.get(path).map(|t| format!("{} дн.", t.elapsed().unwrap_or_default().as_secs()/86400)).unwrap_or_default();
-                                if ui.checkbox(&mut checked, format!("{name}    {}    {days}", size(*bytes)))
-                                    .on_hover_text(path.display().to_string()).changed() {
-                                    if checked { self.selected.insert(path.clone()); }
-                                    else { self.selected.remove(path); }
-                                }
-                            }
+                            ui.set_min_width(ui.available_width());
+                            let count = p
+                                .items
+                                .iter()
+                                .filter(|i| self.selected.contains(&i.0))
+                                .count();
+                            let title_path = if p.items.len() == 1 && !p.kind.is_empty() {
+                                &p.items[0].0
+                            } else {
+                                &p.path
+                            };
+                            let title = format!(
+                                "{}    /    {}    /    Выбрано {}/{}     {}",
+                                size(p.bytes()),
+                                age,
+                                count,
+                                p.items.len(),
+                                title_path.display()
+                            );
+                            egui::CollapsingHeader::new(RichText::new(title).size(15.))
+                                .id_salt((&p.path, p.kind, idx))
+                                .default_open(!p.items.is_empty() && report.projects.len() <= 5)
+                                .show(ui, |ui| {
+                                    if p.items.is_empty() {
+                                        ui.weak("Нет каталогов для очистки");
+                                    }
+                                    for (path, bytes) in &p.items {
+                                        let mut checked = self.selected.contains(path);
+                                        let name =
+                                            path.strip_prefix(&p.path).unwrap_or(path).display();
+                                        let days = p
+                                            .modified
+                                            .get(path)
+                                            .map(|t| {
+                                                format!(
+                                                    "{} дн.",
+                                                    t.elapsed().unwrap_or_default().as_secs()
+                                                        / 86400
+                                                )
+                                            })
+                                            .unwrap_or_default();
+                                        if ui
+                                            .checkbox(
+                                                &mut checked,
+                                                format!("{name}    {}    {days}", size(*bytes)),
+                                            )
+                                            .on_hover_text(path.display().to_string())
+                                            .changed()
+                                        {
+                                            if checked {
+                                                self.selected.insert(path.clone());
+                                            } else {
+                                                self.selected.remove(path);
+                                            }
+                                        }
+                                    }
+                                });
                         });
-                });
-            }
-        });
+                }
+            });
     }
 }
 
@@ -318,17 +476,23 @@ impl eframe::App for App {
 
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
-        viewport: egui::ViewportBuilder::default().with_inner_size([1120., 790.]).with_min_inner_size([980., 710.]),
+        viewport: egui::ViewportBuilder::default()
+            .with_inner_size([1120., 790.])
+            .with_min_inner_size([980., 710.]),
         ..Default::default()
     };
-    eframe::run_native("DevCleaner", options, Box::new(|cc| {
-        let mut visuals = egui::Visuals::dark();
-        visuals.selection.bg_fill = Color32::from_rgb(35, 91, 94);
-        visuals.widgets.inactive.bg_fill = CARD;
-        visuals.hyperlink_color = ACCENT;
-        cc.egui_ctx.set_visuals(visuals);
-        let mut app = App::default();
-        app.excluded = state::exclusions()?;
-        Ok(Box::new(app))
-    }))
+    eframe::run_native(
+        "DevCleaner",
+        options,
+        Box::new(|cc| {
+            let mut visuals = egui::Visuals::dark();
+            visuals.selection.bg_fill = Color32::from_rgb(35, 91, 94);
+            visuals.widgets.inactive.bg_fill = CARD;
+            visuals.hyperlink_color = ACCENT;
+            cc.egui_ctx.set_visuals(visuals);
+            let mut app = App::default();
+            app.excluded = state::exclusions()?;
+            Ok(Box::new(app))
+        }),
+    )
 }
