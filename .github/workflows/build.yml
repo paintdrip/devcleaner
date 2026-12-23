@@ -24,6 +24,8 @@ jobs:
       - name: Native smoke on isolated fixture
         if: runner.os == 'Linux'
         run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libxkbcommon-x11-0 libgl1-mesa-dri xvfb
           mkdir -p "$RUNNER_TEMP/demo/app/node_modules/lib" "$RUNNER_TEMP/demo/app/dist"
           echo '{}' > "$RUNNER_TEMP/demo/app/package.json"
           echo example > "$RUNNER_TEMP/demo/app/node_modules/lib/index.js"
