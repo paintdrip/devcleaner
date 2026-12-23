@@ -1,6 +1,6 @@
 {
-  "tag": "v0.5.0",
-  "commit": "db597745b064ad9bd81deec0b4ce84f29d74b9ee",
-  "run": 51423747017,
-  "notes": "Save workspace sets, skip excluded subtrees, see provisional findings and compare completed scans. Cancelled findings stay read-only. The CLI adds --json, --min-size (bytes) and --older-than (full days). Reported sizes are logical bytes. Compression, sparse files and hard links affect physical storage. On an equal-work test fixture the first preview arrived sooner, with no measured improvement in overall scan time.\n\n**Windows x64**: extract the ZIP and open `devcleaner.exe`.\n\n**Linux x64**: extract the tar.gz and run `./devcleaner` in a graphical session. Both archives include the read-only CLI and license. Verify downloads with SHA256SUMS.txt."
+  "tag": "v0.6.0",
+  "commit": "6ca266f973f41813130956d4a4a984412774e5dd",
+  "run": 51424673317,
+  "notes": "Inspect local Docker images, shared and unique layers, and build cache. The Docker tab uses the local Engine API v1.47 and ignores remote contexts. Build cache is read-only. Irreversible image removal requires separate confirmation and a fresh check for references from all containers, including stopped ones. The app never bulk-prunes or forces deletion. Tested on a disposable Linux engine with two fixture images and a stopped container.\n\n**Windows x64**: extract the ZIP and open `devcleaner.exe`.\n\n**Linux x64**: extract the tar.gz and run `./devcleaner` in a graphical session. Both archives include the read-only CLI and license. Verify downloads with SHA256SUMS.txt."
 }
