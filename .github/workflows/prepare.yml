@@ -1,0 +1,29 @@
+name: Prepare presentation
+on:
+  push:
+    branches: [release/studio-070]
+permissions:
+  contents: write
+jobs:
+  prepare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: devcleaner
+      - run: |
+          cargo update --workspace
+          cargo fmt --all
+          if [[ ! -s assets/Manrope-Medium.ttf ]]; then
+            mkdir -p assets
+            curl -fsSL 'https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/manrope/Manrope%5Bwght%5D.ttf' -o /tmp/manrope.ttf
+            curl -fsSL 'https://raw.githubusercontent.com/google/fonts/ba5b6e57f9ba58c967fbe54dafb5eaa12fcc77c9/ofl/manrope/OFL.txt' -o assets/OFL.txt
+            python3 -m pip install fonttools
+            fonttools varLib.instancer /tmp/manrope.ttf wght=500 -o assets/Manrope-Medium.ttf
+            fonttools varLib.instancer /tmp/manrope.ttf wght=760 -o assets/Manrope-Bold.ttf
+          fi
+          git config user.name github-actions
+          git config user.email github-actions@users.noreply.github.com
+          git add Cargo.lock src tests assets docs
+          git diff --cached --quiet || (git commit -m 'Format sources and bundle Manrope with the OFL' && git push origin HEAD:release/studio-070)
