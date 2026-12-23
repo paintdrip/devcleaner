@@ -44,7 +44,7 @@ struct Job {
 
 #[derive(Default)]
 struct App {
-    docker:docker_panel::Panel,
+    docker: docker_panel::Panel,
     scope: Option<Scope>,
     job: Option<Job>,
     report: Option<Report>,
@@ -702,9 +702,10 @@ impl eframe::App for App {
                 );
                 ui.add_space(35.);
                 ui.add_enabled_ui(self.job.is_none() && self.cleaning.is_none(), |ui| {
-                    for (idx, title) in ["Обзор", "Проекты", "Кэши", "История", "Настройки", "Docker"]
-                        .iter()
-                        .enumerate()
+                    for (idx, title) in
+                        ["Обзор", "Проекты", "Кэши", "История", "Настройки", "Docker"]
+                            .iter()
+                            .enumerate()
                     {
                         let active = idx == self.tab;
                         let label = RichText::new(*title).size(15.).color(if active {
@@ -726,7 +727,10 @@ impl eframe::App for App {
                             .clicked()
                         {
                             match idx {
-                                5 => {self.tab=5;self.docker.refresh();},
+                                5 => {
+                                    self.tab = 5;
+                                    self.docker.refresh();
+                                }
                                 3 => self.show_history(),
                                 4 => self.exclusions_open = true,
                                 2 if self.report.is_none()
