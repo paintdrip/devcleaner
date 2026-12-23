@@ -2,22 +2,26 @@
 
 A native Rust desktop app for reviewing project dependencies, build output and caches on Windows and Linux.
 
-## Desktop 0.3.0
+## Desktop 0.3.1
 
-- Choose a folder or select **Вся система** for fixed Windows drives or the Linux root tree with common local filesystems. System mode skips common OS and application directories, trash, and on Linux most virtual and remote mounts. It runs with your current permissions. Folder mode can inspect excluded locations directly.
+- Choose a folder or select **Whole system** for fixed Windows drives or the Linux root tree with common local filesystems. System mode skips common OS and application directories, trash, and on Linux most virtual and remote mounts. It runs with your current permissions. Folder mode can inspect excluded locations directly.
 - Filter by project path or inactivity. The ring shows logical bytes by category. The bars compare the four largest matching projects. Their lengths are relative to the largest one.
-- Expand a project, check individual directories, then press **Очистить**. Changing filters clears the selection. Review every full path before confirming. Close build tools first.
+- Expand a project, check individual directories, then press **Clean**. Changing filters clears the selection. Review every full path before confirming. Close build tools first.
 - Selected directories move **in their entirety**, including local changes, to the OS trash. Restore from there if necessary. Empty the trash yourself to reclaim space. When trash is unavailable, the app reports an error. Reinstall dependencies or rebuild as needed.
 - The CLI is read-only. Docker images are outside this release.
 
 
 
+### Review first
+
+Select recommended is intentionally conservative. Only recognized Python bytecode with a matching source can qualify. Modification age does not establish safety. Dependency and build folders can contain manual edits. Link-containing trees and unreadable content are excluded. The scan fingerprints files and checks them again before each move. Stop writers first because another process can still change files during a check. Clearing history affects only the local log, which retains at most 500 entries.
+
 ### Extended cleanup
 
-- **Кэши пакетов** and **Вся система** inspect the current user's npm _cacache, Yarn Classic v6 and Berry global cache, pnpm store and metadata, pip HTTP/wheels, Cargo registry archives, Gradle caches and downloaded Maven versions. Maven entries require remote provenance for all artifacts. Local installs and mixed or unrecognized version directories are skipped. Custom package manager configs are not parsed. Close package managers first. Offline builds may require another download.
-- **Возраст папок** uses the latest observed modification within each output, including directories. Filter by 30, 90 or 180 days. Python environments require pyvenv.cfg and a standard activation script. VIRTUAL_ENV protects the inherited active environment. The app cannot determine whether other tools still use an environment.
-- **Выбрать всё** includes every matching folder across pages. Check the preview, especially dist and build, which can contain manually edited files.
-- **Исключения** protects selected paths, descendants and containing folders from cleanup. **История** shows the last 500 cleanup results. Local files excluded.json and history.log under %LOCALAPPDATA%/DevCleaner or $XDG_DATA_HOME/DevCleaner (default ~/.local/share/DevCleaner) contain paths in plain text.
+- **Package caches** and **Whole system** inspect the current user's npm _cacache, Yarn Classic v6 and Berry global cache, pnpm store and metadata, pip HTTP/wheels, Cargo registry archives, Gradle caches and downloaded Maven versions. Maven entries require remote provenance for all artifacts. Local installs and mixed or unrecognized version directories are skipped. Custom package manager configs are not parsed. Close package managers first. Offline builds may require another download.
+- **Folder age** uses the latest observed modification within each output, including directories. Filter by 30, 90 or 180 days. Python environments require pyvenv.cfg and a standard activation script. VIRTUAL_ENV protects the inherited active environment. The app cannot determine whether other tools still use an environment.
+- **Select all** includes every matching folder across pages. Check the preview, especially dist and build, which can contain manually edited files.
+- **Exclusions** protects selected paths, descendants and containing folders from cleanup. **History** shows the last 500 cleanup results. Local files excluded.json and history.log under %LOCALAPPDATA%/DevCleaner or $XDG_DATA_HOME/DevCleaner (default ~/.local/share/DevCleaner) contain paths in plain text.
 
 ### Run locally
 
