@@ -2,7 +2,7 @@
 
 Find large development folders, understand what they contain, and review each move to the system trash. Native Rust desktop application for Windows and Linux.
 
-**[Download for Windows x64](https://github.com/paintdrip/devcleaner/releases/download/v0.5.0/devcleaner-v0.5.0-windows-x64.zip)** · **[Download for Linux x64](https://github.com/paintdrip/devcleaner/releases/download/v0.5.0/devcleaner-v0.5.0-linux-x64.tar.gz)** · [All releases and checksums](https://github.com/paintdrip/devcleaner/releases)
+**[Download for Windows x64](https://github.com/paintdrip/devcleaner/releases/download/v0.6.0/devcleaner-v0.6.0-windows-x64.zip)** · **[Download for Linux x64](https://github.com/paintdrip/devcleaner/releases/download/v0.6.0/devcleaner-v0.6.0-linux-x64.tar.gz)** · [All releases and checksums](https://github.com/paintdrip/devcleaner/releases)
 
 Extract the archive and run `devcleaner.exe` or `./devcleaner`. Both downloads include the read-only CLI. The desktop interface currently uses Russian.
 
@@ -26,9 +26,15 @@ Filter by path, logical size, risk and age. Expand a project to check its stack,
 - Filter by project path or inactivity. The ring shows logical bytes by category. The bars compare the four largest matching projects. Their lengths are relative to the largest one.
 - Expand a project, check individual directories, then press **Clean**. Changing filters clears the selection. Review every full path before confirming. Close build tools first.
 - Selected directories move **in their entirety**, including local changes, to the OS trash. Restore from there if necessary. Empty the trash yourself to reclaim space. When trash is unavailable, the app reports an error. Reinstall dependencies or rebuild as needed.
-- The CLI is read-only. Docker images are outside this release.
+- The CLI is read-only. Docker inspection and image removal are desktop-only.
 
 
+
+### Local Docker
+
+Open the Docker tab to query the local engine through /var/run/docker.sock or the Windows docker_engine pipe (Engine API v1.47). The app ignores Docker contexts and remote environment variables. If the socket is missing or inaccessible, filesystem scanning remains available.
+
+Layer totals come directly from the engine. Shared layers are reported per image and never summed into the total. Build cache is read-only. You may select one unreferenced image by full ID after checking its tags. This is irreversible. A fresh check includes stopped containers, and the engine is asked to preserve parent images and reject forced removal. There is no bulk prune, container removal or volume removal.
 
 ### Review first
 
