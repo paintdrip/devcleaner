@@ -1,6 +1,6 @@
 {
-  "tag": "v0.6.0",
-  "commit": "6ca266f973f41813130956d4a4a984412774e5dd",
-  "run": 51424673317,
-  "notes": "Inspect local Docker images, shared and unique layers, and build cache. The Docker tab uses the local Engine API v1.47 and ignores remote contexts. Build cache is read-only. Irreversible image removal requires separate confirmation and a fresh check for references from all containers, including stopped ones. The app never bulk-prunes or forces deletion. Tested on a disposable Linux engine with two fixture images and a stopped container.\n\n**Windows x64**: extract the ZIP and open `devcleaner.exe`.\n\n**Linux x64**: extract the tar.gz and run `./devcleaner` in a graphical session. Both archives include the read-only CLI and license. Verify downloads with SHA256SUMS.txt."
+  "tag": "v0.7.0",
+  "commit": "5e2e643c2b4a7c93c99ee7cad692fd31ff5efe90",
+  "run": 51429830577,
+  "notes": "## A new desktop interface\n\n- Choose a workspace or scan your local disks from a new start screen. The sidebar collapses to icons in narrow windows.\n- See what takes up space across projects. The ring and project bars use matching colors for dependencies, builds and caches. Select a category to filter the results or a project to inspect its folders.\n- Compare project sizes, stacks and activity dates. Expand a row to see a folder's risk and recovery guidance before selecting it.\n- Track selected folders and their logical size while scrolling. The package cache tab keeps project output folders out of bulk selections.\n\nThe desktop interface is in Russian. [See the screenshots](https://github.com/paintdrip/devcleaner/tree/v0.7.0#inside-the-app).\n\n**Windows x64**: extract the ZIP and open `devcleaner.exe`.\n\n**Linux x64**: extract the tar.gz and run `./devcleaner` in a graphical session. Both archives include the read-only CLI and license. Verify downloads with SHA256SUMS.txt."
 }
