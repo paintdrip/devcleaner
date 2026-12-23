@@ -17,7 +17,33 @@ jobs:
           shared-key: devcleaner
           cache-on-failure: true
       - run: cargo fmt --all
-      - run: cargo test --no-default-features --test docker
+      - run: cargo test --locked --no-default-features
+      - name: Test disposable Docker engine
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d /tmp/tmp.XXXXXXXXXX)
+          sock=$tmp/test.sock
+          sudo dockerd --host "unix://$sock" --group "$(id -gn)" --data-root "$tmp/data" --exec-root "$tmp/exec" --pidfile "$tmp/test.pid" --storage-driver vfs --bridge none --iptables=false --ip6tables=false --ip-forward=false --ip-masq=false >"$tmp/daemon.log" 2>&1 &
+          trap 'if [[ -f "$tmp/test.pid" ]]; then sudo kill "$(cat "$tmp/test.pid")"; fi' EXIT
+          unset DOCKER_CONTEXT DOCKER_HOST DOCKER_TLS_VERIFY DOCKER_CERT_PATH
+          cli=(docker --host "unix://$sock")
+          for i in {1..45}; do "${cli[@]}" version >/dev/null 2>&1 && break; sleep 1; done
+          "${cli[@]}" info || { tail -60 "$tmp/daemon.log"; exit 1; }
+          mkdir "$tmp/root"
+          for name in keep remove; do
+            echo "$name" > "$tmp/root/test"
+            tar -C "$tmp/root" -cf - . | "${cli[@]}" import - devcleaner-test-$name:fixture
+          done
+          "${cli[@]}" create --network none --name protected devcleaner-test-keep:fixture /bin/false
+          export TEST_ENGINE="$sock"
+          export KEEP_ID=$("${cli[@]}" image inspect --format '{{.Id}}' devcleaner-test-keep:fixture)
+          export REMOVE_ID=$("${cli[@]}" image inspect --format '{{.Id}}' devcleaner-test-remove:fixture)
+          cargo test --locked --no-default-features --lib disposable_engine -- --ignored --nocapture
+          "${cli[@]}" inspect protected >/dev/null
+          "${cli[@]}" image inspect "$KEEP_ID" >/dev/null
+          if "${cli[@]}" image inspect "$REMOVE_ID" >/dev/null 2>&1; then exit 1; fi
       - run: cargo clippy --locked --all-features --all-targets
       - run: cargo test --locked --all-features
       - run: cargo build --locked --release --bins

@@ -45,7 +45,7 @@ pub fn parse(df: &Value, containers: &Value) -> Result<Inventory> {
         let unique = shared.and_then(|s| i["Size"].as_u64()?.checked_sub(s));
         let references = i["Containers"].as_u64();
         let used = ids.contains(id.as_str()) || references.is_some_and(|n| n > 0);
-        let tags = serde_json::from_value(i["RepoTags"].clone()).unwrap_or_default();
+        let tags=if i["RepoTags"].is_null(){vec![]}else{serde_json::from_value(i["RepoTags"].clone()).map_err(|_|"Неизвестный формат тегов")?};
         images.push(Image {
             id,
             tags,
@@ -145,4 +145,44 @@ fn inventory(endpoint: &str) -> Result<Inventory> {
 }
 pub fn local() -> Result<Inventory> {
     inventory(LOCAL)
+}
+
+pub fn remove(confirmed:bool,id:&str,lookup:impl FnOnce(&str)->Result<Image>,send:impl FnOnce(&str)->Result<()>)->Result<()>{
+    if !confirmed || !valid(id){return Err("Нет подтверждения или неверный ID".into())}
+    let current=lookup(id)?;
+    if current.id!=id || !current.eligible(){return Err("Образ используется или его нельзя удалить отдельно".into())}
+    send(id)
+}
+fn erase(endpoint:&str,id:&str,tags:&[String])->Result<()>{
+    remove(true,id,|wanted|{
+        let mut matches=inventory(endpoint)?.images.into_iter().filter(|i|i.id==wanted);
+        let image=matches.next().ok_or("Образ исчез")?;
+        if matches.next().is_some()||image.tags!=tags{return Err("Список тегов изменился. Обновите данные".into())}
+        Ok(image)
+    },|key|{
+        let response=request(endpoint,"DELETE",&format!("images/{key}?force=false&noprune=true"))?;
+        if !array(&response)?.iter().any(|e|e["Deleted"].as_str()==Some(key)){
+            return Err("Движок не подтвердил удаление ID. Обновите данные".into())
+        }
+        Ok(())
+    })
+}
+pub fn delete_confirmed(id:&str,tags:&[String])->Result<()>{erase(LOCAL,id,tags)}
+
+#[cfg(all(test,unix))]
+#[test]
+#[ignore="runs only on a temporary CI daemon"]
+fn disposable_engine(){
+    let socket=std::env::var("TEST_ENGINE").unwrap();
+    assert!(socket.starts_with("/tmp/tmp.")&&socket.ends_with("/test.sock"));
+    let keep=std::env::var("KEEP_ID").unwrap();
+    let target=std::env::var("REMOVE_ID").unwrap();
+    let before=inventory(&socket).unwrap();
+    let tags=|id:&str|before.images.iter().find(|i|i.id==id).unwrap().tags.clone();
+    assert!(before.images.iter().any(|i|i.id==keep&&i.used));
+    assert!(erase(&socket,&keep,&tags(&keep)).is_err());
+    erase(&socket,&target,&tags(&target)).unwrap();
+    let after=inventory(&socket).unwrap();
+    assert!(after.images.iter().any(|i|i.id==keep));
+    assert!(!after.images.iter().any(|i|i.id==target));
 }
