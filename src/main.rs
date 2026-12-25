@@ -1452,6 +1452,10 @@ mod interface_tests {
 
 fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
+        // Win32 VMs and remote sessions may expose only OpenGL 1.1. Use WGPU
+        // on Windows; it can select the Direct3D12 software adapter as well.
+        #[cfg(windows)]
+        renderer: eframe::Renderer::Wgpu,
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1200., 820.])
             .with_min_inner_size([680., 480.]),

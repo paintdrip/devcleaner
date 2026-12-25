@@ -60,7 +60,7 @@ devcleaner-cli diff before.json after.json --max-growth 536870912
 
 ## Run and test
 
-Install stable Rust and Cargo, a platform linker (MSVC on Windows), and a graphical session with OpenGL and XDG portal on Linux.
+Install stable Rust and Cargo, a platform linker (MSVC on Windows), and a graphical session with OpenGL and XDG portal on Linux. Windows uses WGPU (Direct3D 12/Vulkan, including supported software adapters), avoiding the OpenGL 2 requirement in virtual machines.
 
 ```sh
 cargo run --release

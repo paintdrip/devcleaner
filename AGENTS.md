@@ -10,7 +10,7 @@ DevCleaner is a native Rust/egui disk explorer for development artifacts, Window
 - `tests/`: filesystem fixtures and core tests; UI tests in main module. `examples/measure.rs`: reproducible synthetic JS/Rust metadata vs full fingerprint benchmark. `.github/workflows`: tests, native smoke, packaging, releases.
 
 ## Run and verify
-Install stable Rust, Cargo, MSVC on Windows or Linux linker/graphics prerequisites. `cargo run --release` starts GUI; `cargo run --release -- --demo --en` shows synthetic data only. CLI: `cargo run --no-default-features --bin devcleaner-cli -- scan . --json`. Use isolated temporary folders or read-only demo for tests, never delete personal files.
+Install stable Rust, Cargo, MSVC on Windows or Linux linker/graphics prerequisites. Windows uses eframe WGPU with Direct3D 12 enabled (software adapter support for VMs); Linux uses the existing Glow/OpenGL renderer. `cargo run --release` starts GUI; `cargo run --release -- --demo --en` shows synthetic data only. CLI: `cargo run --no-default-features --bin devcleaner-cli -- scan . --json`. Use isolated temporary folders or read-only demo for tests, never delete personal files.
 
 ```
 cargo fmt --all -- --check
@@ -31,3 +31,5 @@ Bump Cargo package and lock version. Use normal PR to main (never force push), c
 - [pnpm link layout](https://pnpm.io/symlinked-node-modules-structure), [Git tracked-path index](https://git-scm.com/docs/git-ls-files)
 - [Win32 volume path](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getvolumepathnamew) and [volume name](https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-getvolumenameforvolumemountpointw)
 - [Desktop trash specification](https://specifications.freedesktop.org/trash/latest/), [Docker Engine API](https://docs.docker.com/reference/api/engine/), [egui](https://docs.rs/egui/0.31.1/egui/)
+
+Windows rendering references: [eframe NativeOptions](https://docs.rs/eframe/0.31.1/eframe/struct.NativeOptions.html), [wgpu backends](https://docs.rs/wgpu/24.0.5/wgpu/struct.Backends.html), [Microsoft WARP](https://learn.microsoft.com/en-us/windows/win32/direct3darticles/directx-warp).
