@@ -58,6 +58,23 @@ jobs:
           echo example > "$RUNNER_TEMP/demo/app/node_modules/lib/index.js"
           export XDG_DATA_HOME="$RUNNER_TEMP/demo-settings"
           timeout 45 xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 target/release/devcleaner --smoke "$RUNNER_TEMP/demo"
+          timeout 45 xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 target/release/devcleaner --smoke-demo --en
+      - name: Native smoke on isolated fixture (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP 'devcleaner-smoke'
+          New-Item -ItemType Directory -Force -Path "$root/app/dist", "$root/app/node_modules/lib" | Out-Null
+          Set-Content "$root/app/package.json" '{}'
+          Set-Content "$root/app/dist/result.js" 'fixture'
+          Set-Content "$root/app/node_modules/lib/index.js" 'fixture'
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'devcleaner-smoke-settings'
+          foreach ($arguments in @(@('--smoke', ('"' + $root + '"')), @('--smoke-demo', '--en'))) {
+            $process = Start-Process -FilePath 'target/release/devcleaner.exe' -ArgumentList $arguments -PassThru
+            if (-not $process.WaitForExit(45000)) { $process.Kill(); throw 'DevCleaner native smoke timed out' }
+            if ($process.ExitCode -ne 0) { throw "DevCleaner native smoke failed: $($process.ExitCode)" }
+          }
       - name: Verify packaged CLI
         shell: bash
         run: |

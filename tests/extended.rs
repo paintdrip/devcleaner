@@ -84,6 +84,20 @@ fn protects_nested_repositories_inside_output() {
     fs::write(dir.path().join("package.json"), "{}").unwrap();
     fs::create_dir_all(dir.path().join("build/work/.git")).unwrap();
     let report = scan(dir.path(), &AtomicBool::new(false), |_| {}).unwrap();
-    assert!(report.projects[0].items.is_empty());
+    assert_eq!(report.projects[0].items.len(), 1);
+    assert!(report.blocked.contains_key(&dir.path().join("build")));
     assert_eq!(report.excluded, 1);
+}
+
+#[test]
+fn maven_provenance_never_reads_an_excluded_marker_or_version_child() {
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let marker = root.join("_remote.repositories");
+    let jar = root.join("lib.jar");
+    fs::write(&jar, "data").unwrap();
+    fs::write(&marker, "lib.jar>central=\n").unwrap();
+    assert!(cache::maven_download_scoped(root, &[]));
+    assert!(!cache::maven_download_scoped(root, &[marker]));
+    assert!(!cache::maven_download_scoped(root, &[jar]));
 }

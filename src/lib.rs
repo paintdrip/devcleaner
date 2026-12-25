@@ -2,6 +2,7 @@ pub mod docker;
 pub mod safety;
 pub mod snapshots;
 pub mod view;
+pub mod volumes;
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -40,6 +41,8 @@ pub struct Report {
     pub visited: usize,
     pub excluded: usize,
     pub stamps: std::collections::HashMap<PathBuf, safety::Stamp>,
+    pub metadata: std::collections::HashMap<PathBuf, safety::MetadataStamp>,
+    pub blocked: std::collections::HashMap<PathBuf, String>,
 }
 
 pub fn size(bytes: u64) -> String {
@@ -325,17 +328,12 @@ fn scan_roots(
     let mut report = Report::default();
     let mut stack = Vec::new();
     for root in &roots {
-        if root
-            .ancestors()
-            .skip(1)
-            .filter(|p| !p.as_os_str().is_empty())
-            .any(|p| fs::symlink_metadata(p).is_ok_and(|m| link(&m)))
-        {
-            return Err(io::Error::other("Linked root ancestor"));
-        }
         if snapshots::inside(root, skip) {
             report.excluded += 1;
             continue;
+        }
+        if let Some(parent) = root.parent() {
+            safety::check_directory_chain(parent)?;
         }
         let meta = match fs::symlink_metadata(root) {
             Ok(m) => m,
@@ -357,18 +355,14 @@ fn scan_roots(
         }
         stack.push((root.clone(), Scope::Outside));
     }
-    let mut unsafe_items = std::collections::HashSet::new();
+    let mut unsafe_items = std::collections::HashMap::new();
     let mut cache_roots = std::collections::HashSet::new();
     if caches {
         for (kind, path) in cache::locations() {
             if snapshots::inside(&path, skip) || !cache_roots.insert(path.clone()) {
                 continue;
             }
-            if !path.is_absolute()
-                || !path
-                    .ancestors()
-                    .all(|p| fs::symlink_metadata(p).is_ok_and(|m| m.is_dir() && !link(&m)))
-            {
+            if !path.is_absolute() || safety::check_directory_chain(&path).is_err() {
                 continue;
             }
             let mut queue = vec![path.clone()];
@@ -384,13 +378,16 @@ fn scan_roots(
                 if snapshots::inside(&dir, skip) {
                     continue;
                 }
-                if kind == "Maven" && !cache::maven_download(&dir) {
-                    if dir.join("_remote.repositories").exists() {
+                if kind == "Maven" && !cache::maven_download_scoped(&dir, skip) {
+                    let marker = dir.join("_remote.repositories");
+                    if snapshots::inside(&marker, skip) || fs::symlink_metadata(&marker).is_ok() {
                         continue;
                     }
                     if let Ok(entries) = fs::read_dir(dir) {
                         for e in entries.flatten() {
-                            if e.metadata().is_ok_and(|m| m.is_dir() && !link(&m)) {
+                            if !snapshots::inside(&e.path(), skip)
+                                && e.metadata().is_ok_and(|m| m.is_dir() && !link(&m))
+                            {
                                 queue.push(e.path());
                             }
                         }
@@ -424,16 +421,18 @@ fn scan_roots(
             }
         };
         check()?;
-        let mut mark_incomplete = || {
+        let mut mark_incomplete = |reason: &str| {
             if let Scope::Artifact(id, index) = scope {
-                unsafe_items.insert(report.projects[id].items[index].0.clone());
+                unsafe_items
+                    .entry(report.projects[id].items[index].0.clone())
+                    .or_insert_with(|| reason.to_owned());
             }
         };
         let entries = match fs::read_dir(&dir) {
             Ok(entries) => entries,
             Err(e) if !system && roots.contains(&dir) => return Err(e),
             Err(_) => {
-                mark_incomplete();
+                mark_incomplete("Ошибка чтения");
                 report.errors += 1;
                 continue;
             }
@@ -446,18 +445,24 @@ fn scan_roots(
             if report.visited % 512 == 0 {
                 progress(report.visited);
             }
-            let Ok((path, meta)) = entry.and_then(|e| Ok((e.path(), e.metadata()?))) else {
-                mark_incomplete();
+            let Ok(entry) = entry else {
+                mark_incomplete("Ошибка чтения");
                 report.errors += 1;
                 continue;
             };
-            if meta.is_dir() && snapshots::inside(&path, skip) {
-                mark_incomplete();
+            let path = entry.path();
+            if snapshots::inside(&path, skip) {
+                mark_incomplete("Пользовательское исключение");
                 report.excluded += 1;
                 continue;
             }
+            let Ok(meta) = entry.metadata() else {
+                mark_incomplete("Ошибка чтения");
+                report.errors += 1;
+                continue;
+            };
             if link(&meta) {
-                mark_incomplete();
+                mark_incomplete("Символическая ссылка или reparse point");
                 report.links += 1;
                 continue;
             }
@@ -465,7 +470,7 @@ fn scan_roots(
             if system && meta.is_dir() {
                 #[cfg(target_os = "linux")]
                 if blocked.contains(&path) {
-                    mark_incomplete();
+                    mark_incomplete("Точка монтирования");
                     report.excluded += 1;
                     continue;
                 }
@@ -476,19 +481,20 @@ fn scan_roots(
                     continue;
                 }
             }
-            if name == ".git" {
-                mark_incomplete();
+            if matches!(name.as_ref(), ".git" | ".hg" | ".svn") {
+                mark_incomplete("Вложенный репозиторий");
             }
             markers.observe(&name, meta.is_dir());
-            if name != ".git" {
+            if !matches!(name.as_ref(), ".git" | ".hg" | ".svn") {
                 children.push((path, meta));
             }
         }
         // Classify siblings only after seeing every manifest, regardless of iteration order.
         if !matches!(scope, Scope::Artifact(..))
             && markers.venv
-            && !snapshots::inside(&dir.join("bin"), skip)
-            && !snapshots::inside(&dir.join("Scripts"), skip)
+            && !skip.iter().any(|e| {
+                cache::overlaps(e, &dir.join("bin")) || cache::overlaps(e, &dir.join("Scripts"))
+            })
             && cache::environment(&dir)
         {
             if cache::active(&dir) {
@@ -576,30 +582,44 @@ fn scan_roots(
         }
     }
     report.excluded += unsafe_items.len();
+    report.blocked = unsafe_items;
     for project in &mut report.projects {
         project
             .items
-            .retain(|(path, _)| !unsafe_items.contains(path));
-    }
-    for project in &mut report.projects {
-        project.items.retain(|(path, n)| {
-            !skip.iter().any(|e| cache::overlaps(e, path))
-                && match safety::inspect_with(path, cancel) {
-                    Ok(stamp) if stamp.bytes == *n => {
-                        found(path, *n);
-                        report.stamps.insert(path.clone(), stamp);
-                        true
-                    }
-                    Err(e) if e.kind() == io::ErrorKind::InvalidData => {
-                        report.excluded += 1;
-                        false
-                    }
-                    _ => {
-                        report.errors += 1;
-                        false
-                    }
+            .retain(|(path, _)| !snapshots::inside(path, skip));
+        for (path, n) in &project.items {
+            if skip.iter().any(|e| cache::overlaps(e, path)) {
+                report
+                    .blocked
+                    .insert(path.clone(), "Пользовательское исключение".into());
+            }
+            if report.blocked.contains_key(path) {
+                continue;
+            }
+            let result = safety::guard_git(path).and_then(|_| safety::metadata_with(path, cancel));
+            match result {
+                Ok(stamp) if stamp.bytes == *n => {
+                    found(path, *n);
+                    report.metadata.insert(path.clone(), stamp);
                 }
-        });
+                Ok(_) => {
+                    report.errors += 1;
+                    report
+                        .blocked
+                        .insert(path.clone(), "Каталог изменился при сканировании".into());
+                }
+                Err(e) => {
+                    if e.kind() == io::ErrorKind::InvalidData
+                        || e.kind() == io::ErrorKind::PermissionDenied
+                    {
+                        report.excluded += 1;
+                    } else {
+                        report.errors += 1;
+                    }
+                    report.blocked.insert(path.clone(), e.to_string());
+                }
+            }
+        }
     }
     if cancel.load(Ordering::Relaxed) {
         return Err(io::ErrorKind::Interrupted.into());
@@ -635,12 +655,11 @@ pub fn validate(project: &Path, path: &Path) -> io::Result<()> {
             return Err(invalid());
         }
     }
-    for parent in path.ancestors() {
-        let meta = fs::symlink_metadata(parent)?;
-        if link(&meta) || !meta.is_dir() || parent.ends_with(".git") {
-            return Err(invalid());
-        }
+    safety::check_directory_chain(path)?;
+    if path.ancestors().any(|parent| parent.ends_with(".git")) {
+        return Err(invalid());
     }
+    safety::guard_git(path)?;
     if cache::active(path) || path.join(".git").try_exists()? {
         return Err(invalid());
     }
@@ -678,4 +697,24 @@ pub fn validate(project: &Path, path: &Path) -> io::Result<()> {
         return Err(invalid());
     }
     Ok(())
+}
+
+/// Take the full-content fingerprint only for an explicitly reviewed candidate.
+pub fn prepare(
+    project: &Path,
+    path: &Path,
+    expected: &safety::MetadataStamp,
+) -> io::Result<safety::Stamp> {
+    validate(project, path)?;
+    let cancel = AtomicBool::new(false);
+    let changed = || io::Error::other("Каталог изменился после сканирования. Повторите поиск");
+    if &safety::metadata_with(path, &cancel)? != expected {
+        return Err(changed());
+    }
+    let stamp = safety::inspect(path)?;
+    if &safety::metadata_with(path, &cancel)? != expected || stamp.bytes != expected.bytes {
+        return Err(changed());
+    }
+    validate(project, path)?;
+    Ok(stamp)
 }
