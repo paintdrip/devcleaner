@@ -1,4 +1,5 @@
 use super::*;
+use crate::i18n::tr;
 use devcleaner::docker;
 
 #[derive(Default)]
@@ -22,13 +23,13 @@ impl Panel {
                 .take()
                 .unwrap()
                 .join()
-                .unwrap_or_else(|_| (String::new(), Err("Сбой обращения к Docker".into())));
+                .unwrap_or_else(|_| (String::new(), Err(tr("Сбой обращения к Docker").into())));
             self.message = msg;
             match out {
                 Ok(data) => self.result = Some(data),
                 Err(e) => {
                     self.result = None;
-                    self.message.push_str(&format!(" {e}"))
+                    self.message.push_str(&format!(" {}", tr(&e)))
                 }
             }
         }
@@ -36,7 +37,7 @@ impl Panel {
             ui.heading("Docker");
             ui.colored_label(MUTED, docker::LOCAL);
             if ui
-                .add_enabled(self.task.is_none(), egui::Button::new("Обновить"))
+                .add_enabled(self.task.is_none(), egui::Button::new(tr("Обновить")))
                 .clicked()
             {
                 self.refresh()
@@ -52,13 +53,17 @@ impl Panel {
         }
         let Some(list) = &self.result else { return };
         ui.label(
-            RichText::new(format!("{}    слои образов", size(list.total)))
-                .color(ACCENT)
-                .size(27.),
+            RichText::new(trf!(
+                "{}    слои образов",
+                "{}    image layers",
+                size(list.total)
+            ))
+            .color(ACCENT)
+            .size(27.),
         );
-        ui.weak("Общие слои учтены один раз. Объём кэша отдельно. Отсутствие тега не означает, что образ не нужен.");
+        ui.weak(tr("Общие слои учтены один раз. Объём кэша отдельно. Отсутствие тега не означает, что образ не нужен."));
         egui::ScrollArea::vertical().show(ui, |ui| {
-            ui.heading(format!("Образы · {}", list.images.len()));
+            ui.heading(trf!("Образы · {}", "Images · {}", list.images.len()));
             for image in &list.images {
                 egui::Frame::new()
                     .fill(CARD)
@@ -67,36 +72,40 @@ impl Panel {
                     .show(ui, |ui| {
                         ui.set_min_width(ui.available_width());
                         ui.strong(if image.tags.is_empty() {
-                            "Без тега".into()
+                            tr("Без тега").into()
                         } else {
                             image.tags.join(", ")
                         });
                         ui.label(&image.id);
                         let bytes =
-                            |n: Option<u64>| n.map(size).unwrap_or_else(|| "нет данных".into());
+                            |n: Option<u64>| n.map(size).unwrap_or_else(|| tr("нет данных").into());
                         ui.horizontal_wrapped(|ui| {
-                            ui.label(format!(
+                            ui.label(trf!(
                                 "Общие {}    Уникальные {}",
+                                "Shared {}    Unique {}",
                                 bytes(image.shared),
                                 bytes(image.unique)
                             ));
                             if image.eligible() {
-                                if ui.button("Не используется · Проверить удаление").clicked()
+                                if ui
+                                    .button(tr("Не используется · Проверить удаление"))
+                                    .clicked()
                                 {
                                     self.pending = Some((image.id.clone(), image.tags.clone()));
                                 }
                             } else {
                                 ui.weak(if image.used {
-                                    "Используется контейнером"
+                                    tr("Используется контейнером")
                                 } else {
-                                    "Только просмотр • несколько тегов или неполные данные"
+                                    tr("Только просмотр • несколько тегов или неполные данные")
                                 });
                             }
                         });
                     });
             }
-            ui.heading(format!(
+            ui.heading(trf!(
                 "Кэш сборки · {} · только просмотр",
+                "Build cache · {} · read only",
                 list.cache.len()
             ));
             for (id, n, shared, used) in &list.cache {
@@ -104,14 +113,14 @@ impl Panel {
                     "{}    {}    {}    {id}",
                     size(*n),
                     if *shared {
-                        "общий"
+                        tr("общий")
                     } else {
-                        "отдельный"
+                        tr("отдельный")
                     },
                     if *used {
-                        "используется"
+                        tr("используется")
                     } else {
-                        "свободен"
+                        tr("свободен")
                     }
                 ));
             }
@@ -119,16 +128,18 @@ impl Panel {
         if let Some((id, tags)) = self.pending.clone() {
             egui::Modal::new(egui::Id::new("docker-review")).show(ui.ctx(),|ui|{
             ui.set_width(450.);
-            ui.heading("Необратимо удалить один образ?");
+            ui.heading(tr("Необратимо удалить один образ?"));
             ui.label(tags.join(", "));
             ui.label(&id);
-            ui.label("Образ не привязан к контейнерам, включая остановленные. Будет повторная проверка. Корзины нет. Для восстановления нужен реестр или исходники.");
+            ui.label(tr("Образ не привязан к контейнерам, включая остановленные. Будет повторная проверка. Корзины нет. Для восстановления нужен реестр или исходники."));
             ui.horizontal(|ui|{
-                if ui.button("Отмена").clicked(){self.pending=None}
-                if ui.button("Удалить безвозвратно").clicked(){
+                if ui.button(tr("Отмена")).clicked(){self.pending=None}
+                if ui.button(tr("Удалить безвозвратно")).clicked(){
                     self.pending=None;
+                    let english = crate::i18n::english();
                     self.task=Some(thread::spawn(move||{
-                        let message=match docker::delete_confirmed(&id,&tags){Ok(())=>format!("Удалён {id}"),Err(e)=>e};
+                        crate::i18n::set_english(english);
+                        let message=match docker::delete_confirmed(&id,&tags){Ok(())=>trf!("Удалён {id}", "Removed {id}"),Err(e)=>tr(&e).to_owned()};
                         (message,docker::local())
                     }));
                 }

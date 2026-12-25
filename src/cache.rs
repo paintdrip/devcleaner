@@ -50,6 +50,11 @@ pub fn locations() -> Vec<(&'static str, PathBuf)> {
     ]
 }
 
+/// Provenance is read only when the entire candidate lies outside user exclusions.
+pub fn maven_download_scoped(dir: &Path, excluded: &[PathBuf]) -> bool {
+    !excluded.iter().any(|e| overlaps(dir, e)) && maven_download(dir)
+}
+
 pub fn maven_download(dir: &Path) -> bool {
     let marker = dir.join("_remote.repositories");
     if !fs::symlink_metadata(&marker).is_ok_and(|m| m.is_file() && !link(&m)) {
@@ -94,7 +99,14 @@ pub fn maven_download(dir: &Path) -> bool {
 pub fn environment(dir: &Path) -> bool {
     let cfg = dir.join("pyvenv.cfg");
     fs::symlink_metadata(cfg).is_ok_and(|m| m.is_file() && !link(&m))
-        && (dir.join("bin/activate").is_file() || dir.join("Scripts/activate.bat").is_file())
+        && [("bin", "activate"), ("Scripts", "activate.bat")]
+            .into_iter()
+            .any(|(folder, script)| {
+                let parent = dir.join(folder);
+                fs::symlink_metadata(&parent).is_ok_and(|m| m.is_dir() && !link(&m))
+                    && fs::symlink_metadata(parent.join(script))
+                        .is_ok_and(|m| m.is_file() && !link(&m))
+            })
 }
 
 pub fn active(dir: &Path) -> bool {

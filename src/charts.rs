@@ -1,5 +1,6 @@
 use super::studio::*;
 use super::{ACCENT, CARD, MUTED};
+use crate::i18n::tr;
 use devcleaner::{size, Project};
 use eframe::egui::{self, vec2, Align2, Color32, FontId, Rect, Sense, Stroke, Ui};
 const COLORS: [Color32; 3] = [ACCENT, LILAC, GOLD];
@@ -74,7 +75,7 @@ pub fn dashboard(ui: &mut Ui, rows: &[&Project]) -> Option<Jump> {
         )
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     let x = if w < 440. { 211. } else { 233. };
-    p.text(at(x, 39.), left, "По категориям", font(ui, 17.), white);
+    p.text(at(x, 39.), left, tr("По категориям"), font(ui, 17.), white);
     for (i, n) in groups.iter().enumerate() {
         let ratio = *n as f32 / total.max(1) as f32;
         let angle = tau * ratio;
@@ -117,7 +118,7 @@ pub fn dashboard(ui: &mut Ui, rows: &[&Project]) -> Option<Jump> {
         p.text(
             at(x + 19., y),
             left,
-            ["Зависимости", "Сборки", "Кэш"][i],
+            [tr("Зависимости"), tr("Сборки"), tr("Кэш")][i],
             small.clone(),
             INK,
         );
@@ -151,7 +152,7 @@ pub fn dashboard(ui: &mut Ui, rows: &[&Project]) -> Option<Jump> {
     p.text(
         xy(27., if wide { 39. } else { 16. }),
         left,
-        "Самые объёмные",
+        tr("Самые объёмные"),
         font(ui, 17.),
         INK,
     );
@@ -160,7 +161,7 @@ pub fn dashboard(ui: &mut Ui, rows: &[&Project]) -> Option<Jump> {
         p.text(
             xy(27., 100.),
             left,
-            "Нет данных для сравнения",
+            tr("Нет данных для сравнения"),
             small.clone(),
             MUTED,
         );

@@ -1,4 +1,5 @@
 use super::*;
+use crate::i18n::tr;
 use eframe::egui::{vec2, Align2, FontId, Painter, Pos2, Rect, Sense, Shape, Stroke};
 pub const INK: Color32 = Color32::from_rgb(240, 245, 251);
 pub const EDGE: Color32 = Color32::from_rgb(46, 55, 67);
@@ -339,9 +340,12 @@ pub fn project_row(
     if wide {
         let count = project.items.len();
         let suffix = if selected == 0 {
-            format!("Папок: {count}")
+            trf!("Папок: {count}", "Folders: {count}")
         } else {
-            format!("Выбрано: {selected}/{count}")
+            trf!(
+                "Выбрано: {selected}/{count}",
+                "Selected: {selected}/{count}"
+            )
         };
         p.text(
             at(w * 0.51, 0.),
@@ -351,10 +355,10 @@ pub fn project_row(
             if selected == 0 { MUTED } else { ACCENT },
         );
         let age = match project.days() {
-            Some(0) => "Сегодня".into(),
-            Some(1) => "Вчера".into(),
-            Some(n) => format!("{n} дн. назад"),
-            None => "Нет даты".into(),
+            Some(0) => tr("Сегодня").into(),
+            Some(1) => tr("Вчера").into(),
+            Some(n) => trf!("{n} дн. назад", "{n} days ago"),
+            None => tr("Нет даты").into(),
         };
         p.text(
             at(w * 0.69, 0.),
@@ -376,7 +380,7 @@ pub fn project_row(
         p.text(
             at(w - 44., 11.),
             right,
-            format!("Выбрано: {selected}"),
+            trf!("Выбрано: {selected}", "Selected: {selected}"),
             FontId::proportional(12.),
             ACCENT,
         );

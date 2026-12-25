@@ -58,6 +58,28 @@ jobs:
           echo example > "$RUNNER_TEMP/demo/app/node_modules/lib/index.js"
           export XDG_DATA_HOME="$RUNNER_TEMP/demo-settings"
           timeout 45 xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 target/release/devcleaner --smoke "$RUNNER_TEMP/demo"
+          timeout 45 xvfb-run -a env LIBGL_ALWAYS_SOFTWARE=1 target/release/devcleaner --smoke-demo --en
+      - name: Native smoke on isolated fixture (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $root = Join-Path $env:RUNNER_TEMP 'devcleaner-smoke'
+          New-Item -ItemType Directory -Force -Path "$root/app/dist", "$root/app/node_modules/lib" | Out-Null
+          Set-Content "$root/app/package.json" '{}'
+          Set-Content "$root/app/dist/result.js" 'fixture'
+          Set-Content "$root/app/node_modules/lib/index.js" 'fixture'
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'devcleaner-smoke-settings'
+          $env:RUST_BACKTRACE = '1'
+          foreach ($arguments in @(@('--smoke-demo', '--en'), @('--smoke', ('"' + $root + '"')))) {
+            Write-Host "Launching native GUI: $arguments"
+            $stderr = Join-Path $env:RUNNER_TEMP 'devcleaner-smoke-stderr.txt'
+            $stdout = Join-Path $env:RUNNER_TEMP 'devcleaner-smoke-stdout.txt'
+            $process = Start-Process -FilePath 'target/release/devcleaner.exe' -ArgumentList $arguments -PassThru -RedirectStandardError $stderr -RedirectStandardOutput $stdout
+            if (-not $process.WaitForExit(45000)) { $process.Kill(); Get-Content $stderr; throw 'DevCleaner native smoke timed out' }
+            Get-Content $stdout, $stderr
+            if ($process.ExitCode -ne 0) { throw "DevCleaner native smoke failed: $($process.ExitCode)" }
+          }
       - name: Verify packaged CLI
         shell: bash
         run: |
